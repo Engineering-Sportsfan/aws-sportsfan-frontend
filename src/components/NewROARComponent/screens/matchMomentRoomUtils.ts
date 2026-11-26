@@ -2,7 +2,7 @@
 
 export const MATCH_MOMENT_ROOM_ID = "room_1794564790526_juxls71";
 
-export type RoomTab = "auction" | "live" | "matches";
+export type RoomTab = string;
 
 export interface MatchInfo {
   matchId: string;
@@ -147,6 +147,52 @@ export interface MomentGroup {
   label: string;
   phase: string;
   cards: any[];
+}
+
+export const DEFAULT_AUCTION_PHASES = [
+  { key: "pre_auction", label: "Pre Auction", phase: "Pre Auction" },
+  { key: "auction_day", label: "Auction Day", phase: "Auction Day" },
+  { key: "post_auction", label: "Post Auction", phase: "Post Auction" },
+];
+
+/** Groups auction cards by registered DB moments, or dynamically by cards / default auction phases. */
+export function groupAuctionMoments(cards: any[], momentsFromApi: any[] = []): MomentGroup[] {
+  if (Array.isArray(momentsFromApi) && momentsFromApi.length > 0) {
+    return momentsFromApi.map((m, i) => {
+      const key = String(m.id || m.momentId || `auc_m_${i}`).trim();
+      const label = String(m.matchMoment || m.event || m.description || `Moment ${i + 1}`).trim();
+      const phase = String(m.matchPhase || m.event || "Auction").trim();
+      const matchingCards = cards.filter(
+        (c) =>
+          String(c.momentId || "").trim() === key ||
+          String(c.momentId || "").trim() === String(m.momentId || "").trim() ||
+          String(c.anchorTrigger || "").trim().toLowerCase() === label.toLowerCase() ||
+          String(c.sportsMoment || "").trim().toLowerCase() === label.toLowerCase() ||
+          (c.matchPhase && phase && String(c.matchPhase).trim().toLowerCase() === phase.toLowerCase())
+      );
+      matchingCards.sort((a, b) => cardTime(a) - cardTime(b));
+      return { key, label, phase, cards: matchingCards };
+    });
+  }
+
+  const cardMoments = groupByMoment(cards);
+  if (cardMoments.length > 0) {
+    return cardMoments;
+  }
+
+  return DEFAULT_AUCTION_PHASES.map((p) => {
+    const matching = cards.filter((c) => {
+      const ph = String(c.matchPhase || c.event || "").toLowerCase();
+      return ph.includes(p.label.toLowerCase()) || ph.includes(p.key.replace("_", " "));
+    });
+    matching.sort((a, b) => cardTime(a) - cardTime(b));
+    return {
+      key: p.key,
+      label: p.label,
+      phase: p.phase,
+      cards: matching,
+    };
+  });
 }
 
 /** Groups one match's cards into moments (by anchorTrigger, else matchPhase), oldest moment first. */

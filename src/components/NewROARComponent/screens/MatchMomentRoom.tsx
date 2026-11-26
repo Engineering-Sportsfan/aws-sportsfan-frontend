@@ -4,7 +4,8 @@
 // Rendered from NewROARComponent/index.tsx instead of DiscussionRoom for that one room only,
 // so the existing DiscussionRoom flow is untouched.
 //
-// Data is loaded lazily: one auction day at a time (default D01), one match at a time.
+// Displays real admin-created auctions dynamically as top tabs (no follow requirement),
+// alongside Live Match and upcoming match tabs. Real moments and engagement cards are fetched dynamically.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
@@ -12,14 +13,12 @@ import { useUserProfile } from "@/context/UserProfileContext";
 import EngagementCard from "@/components/Engagements/EngagementCard";
 import {
   type RoomTab,
-  auctionDay,
   cardTime,
   formatIST,
   getActiveMatchSet,
   getDemoNow,
-  groupByAuctionDay,
   groupByMoment,
-  hasAuctionId,
+  groupAuctionMoments,
   matchInfoFor,
 } from "./matchMomentRoomUtils";
 import { ChevronLeft } from "lucide-react";
@@ -32,33 +31,9 @@ interface Props {
 
 const PAGE_SIZE = 50;
 const MAX_PAGES = 6; // safety cap per day / per match
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const DEMO_A = "2026-12-11T10:00:00+05:30";
 const DEMO_B = "2026-12-13T09:00:00+05:30";
-
-// Auction journey: D01 = 9 Dec ... D15 = 23 Dec 2026 (IST)
-const AUCTION_DAYS: { day: number; title: string; phase: "PRE-AUCTION" | "AUCTION DAY" | "POST-AUCTION" }[] = [
-  { day: 1, title: "Countdown begins", phase: "PRE-AUCTION" },
-  { day: 2, title: "Franchise needs debate", phase: "PRE-AUCTION" },
-  { day: 3, title: "Player watch day", phase: "PRE-AUCTION" },
-  { day: 4, title: "Mock auction challenge", phase: "PRE-AUCTION" },
-  { day: 5, title: "Rumours versus verified news", phase: "PRE-AUCTION" },
-  { day: 6, title: "Biggest buy versus best value", phase: "PRE-AUCTION" },
-  { day: 7, title: "Final countdown", phase: "PRE-AUCTION" },
-  { day: 8, title: "The auction is LIVE!", phase: "AUCTION DAY" },
-  { day: 9, title: "First verdicts", phase: "POST-AUCTION" },
-  { day: 10, title: "Biggest buy versus best value", phase: "POST-AUCTION" },
-  { day: 11, title: "The unsold player conversation", phase: "POST-AUCTION" },
-  { day: 12, title: "Build your franchise's best XI", phase: "POST-AUCTION" },
-  { day: 13, title: "Prediction report cards", phase: "POST-AUCTION" },
-  { day: 14, title: "Follow your favourite players", phase: "POST-AUCTION" },
-  { day: 15, title: "Community verdict and season bridge", phase: "POST-AUCTION" },
-];
-
-const dayStartMs = (day: number) =>
-  new Date(`2026-12-${String(8 + day).padStart(2, "0")}T00:00:00+05:30`).getTime();
-const dayDateLabel = (day: number) => `${8 + day} Dec`;
 
 const C = {
   bg: "#05060b",
@@ -100,12 +75,17 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
   const { userProfile } = useUserProfile();
   const userId = userProfile?.actualUserId || userProfile?.email || "";
 
-  const [tab, setTab] = useState<RoomTab>("auction");
-  const [selectedDay, setSelectedDay] = useState(1); // default: first day
-  const [selectedMoment, setSelectedMoment] = useState<string | null>(null); // match tabs: null = first moment
+  // Admin auctions state
+  const [adminAuctions, setAdminAuctions] = useState<any[]>([]);
+  const [loadingAuctions, setLoadingAuctions] = useState<boolean>(true);
 
-  // Lazy caches keyed by day number / matchId
-  const [dayCache, setDayCache] = useState<Record<number, any[]>>({});
+  // Tab state: "auction_<id>" | "auction" | "live" | "matches"
+  const [tab, setTab] = useState<RoomTab>("auction");
+  const [selectedMoment, setSelectedMoment] = useState<string | null>(null);
+
+  // Lazy caches keyed by auctionId / matchId
+  const [auctionCardCache, setAuctionCardCache] = useState<Record<string, any[]>>({});
+  const [auctionMomentCache, setAuctionMomentCache] = useState<Record<string, any[]>>({});
   const [matchCache, setMatchCache] = useState<Record<string, any[]>>({});
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,32 +99,72 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
   const baseUrl = useCallback(
     (extra: string) => {
       const userParam = userId ? `&userId=${encodeURIComponent(userId)}` : "";
-      return `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${PAGE_SIZE}&roomId=${encodeURIComponent(roomId)}${extra}${userParam}&t=${Date.now()}`;
+      return `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${PAGE_SIZE}${extra}${userParam}&t=${Date.now()}`;
     },
-    [roomId, userId]
+    [userId]
   );
 
   const extract = (d: any): any[] => d?.engagements || d?.data || (Array.isArray(d) ? d : []);
 
-  // ── Fetch ONE auction day (pages back from the end of that day until we pass its start) ──
-  const fetchDay = useCallback(
-    async (day: number, force = false) => {
-      if (!force && dayCache[day]) return;
-      setLoadingKey(`day-${day}`);
+  // ── 1. Fetch Admin Auctions on Mount ──
+  useEffect(() => {
+    let isMounted = true;
+    const loadAuctions = async () => {
+      try {
+        setLoadingAuctions(true);
+        const res = await axios.get(`/api/auctions?limit=50&_t=${Date.now()}`, { timeout: 15000 });
+        const list = res.data?.data || res.data?.auctions || (Array.isArray(res.data) ? res.data : []);
+        if (isMounted) {
+          setAdminAuctions(list);
+          if (list.length > 0) {
+            setTab((prev) => (prev === "auction" || !prev ? `auction_${list[0].id || list[0].auctionId}` : prev));
+          }
+        }
+      } catch (err) {
+        console.warn("MatchMomentRoom failed to fetch auctions:", err);
+      } finally {
+        if (isMounted) setLoadingAuctions(false);
+      }
+    };
+    loadAuctions();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // ── Derived active auction ──
+  const isAuctionTab = tab.startsWith("auction");
+  const activeAuctionId = useMemo(() => {
+    if (!isAuctionTab) return "";
+    if (tab.startsWith("auction_")) {
+      return tab.replace(/^auction_/, "");
+    }
+    return adminAuctions[0]?.id || adminAuctions[0]?.auctionId || "";
+  }, [isAuctionTab, tab, adminAuctions]);
+
+  const activeAuction = useMemo(() => {
+    return adminAuctions.find((a) => (a.id || a.auctionId) === activeAuctionId) || adminAuctions[0] || null;
+  }, [adminAuctions, activeAuctionId]);
+
+  // ── 2. Fetch ONE auction's cards ──
+  const fetchAuctionCards = useCallback(
+    async (auctionId: string, force = false) => {
+      if (!auctionId) return;
+      if (!force && auctionCardCache[auctionId]) return;
+      setLoadingKey(`auction-${auctionId}`);
       setError(null);
       try {
-        const start = dayStartMs(day);
-        let before: number = start + DAY_MS;
         const found: any[] = [];
         const seen = new Set<string>();
+        let before: number | null = null;
         for (let page = 0; page < MAX_PAGES; page++) {
-          const r = await axios.get(baseUrl(`&before=${before}`), {
-            timeout: 20000,
-            headers: { "Cache-Control": "no-cache" },
-          });
+          const r = await axios.get(
+            baseUrl(`&auctionId=${encodeURIComponent(auctionId)}${before ? `&before=${before}` : ""}`),
+            { timeout: 20000, headers: { "Cache-Control": "no-cache" } }
+          );
           const list = extract(r.data);
           for (const e of list) {
-            if (e?.id && !seen.has(e.id) && hasAuctionId(e) && auctionDay(e) === day) {
+            if (e?.id && !seen.has(e.id)) {
               seen.add(e.id);
               found.push(e);
             }
@@ -152,21 +172,39 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
           const times = list.map(cardTime).filter((t) => t > 0);
           const oldest = times.length ? Math.min(...times) : 0;
           const hasMore = r.data?.pagination?.hasMore ?? list.length >= PAGE_SIZE;
-          if (!hasMore || list.length === 0 || !oldest || oldest < start || oldest >= before) break;
+          if (!hasMore || list.length === 0 || !oldest || (before !== null && oldest >= before)) break;
           before = oldest;
         }
-        setDayCache((c) => ({ ...c, [day]: found }));
+        setAuctionCardCache((c) => ({ ...c, [auctionId]: found }));
       } catch (e) {
-        console.warn("MatchMomentRoom day fetch:", e);
-        setError("Couldn't load posts. Please try again.");
+        console.warn("MatchMomentRoom auction cards fetch:", e);
+        setError("Couldn't load auction posts. Please try again.");
       } finally {
         setLoadingKey(null);
       }
     },
-    [baseUrl, dayCache]
+    [baseUrl, auctionCardCache]
   );
 
-  // ── Fetch ONE match's cards ──
+  // ── 3. Fetch ONE auction's moments from DB ──
+  const fetchAuctionMoments = useCallback(
+    async (auctionId: string, force = false) => {
+      if (!auctionId) return;
+      if (!force && auctionMomentCache[auctionId]) return;
+      try {
+        const res = await axios.get(`/api/match-moments?auctionId=${encodeURIComponent(auctionId)}&_t=${Date.now()}`, {
+          timeout: 15000,
+        });
+        const list = res.data?.data || res.data?.moments || (Array.isArray(res.data) ? res.data : []);
+        setAuctionMomentCache((prev) => ({ ...prev, [auctionId]: list }));
+      } catch (e) {
+        console.warn("MatchMomentRoom auction moments fetch:", e);
+      }
+    },
+    [auctionMomentCache]
+  );
+
+  // ── 4. Fetch ONE match's cards ──
   const fetchMatch = useCallback(
     async (matchId: string, force = false) => {
       if (!force && matchCache[matchId]) return;
@@ -178,12 +216,12 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
         let before: number | null = null;
         for (let page = 0; page < MAX_PAGES; page++) {
           const r = await axios.get(
-            baseUrl(`&matchId=${encodeURIComponent(matchId)}${before ? `&before=${before}` : ""}`),
+            baseUrl(`&matchId=${encodeURIComponent(matchId)}${before ? `&before=${before}` : ""}&roomId=${encodeURIComponent(roomId)}`),
             { timeout: 20000, headers: { "Cache-Control": "no-cache" } }
           );
           const list = extract(r.data);
           for (const e of list) {
-            if (e?.id && !seen.has(e.id) && !hasAuctionId(e)) {
+            if (e?.id && !seen.has(e.id)) {
               seen.add(e.id);
               found.push(e);
             }
@@ -202,30 +240,29 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
         setLoadingKey(null);
       }
     },
-    [baseUrl, matchCache]
+    [baseUrl, matchCache, roomId]
   );
 
-  // ── Derived ──
-  // Picking Dec 13 (D05) or later in the auction rail swaps tab 2 to the 3rd match (IND v SL ODI);
-  // tab 3 is left as it was.
+  // ── Derived Matches ──
   const activeIds = useMemo(() => {
-    const base = getActiveMatchSet(demoNow ?? new Date());
-    return selectedDay >= 5 ? ["IND-SL-2026-ODI1", ...base.filter((id) => id !== "IND-SL-2026-ODI1").slice(1)] : base;
-  }, [demoNow, selectedDay]);
-  const activeMatches = useMemo(() => activeIds.map((id) => matchInfoFor(id)), [activeIds]);
+    return getActiveMatchSet(demoNow ?? new Date());
+  }, [demoNow]);
 
-  // Each match tab shows ONE match: tab 2 = 1st match of the set, tab 3 = 2nd match of the set.
+  // View match for match tabs
   const viewMatchId = tab === "live" ? activeIds[0] : tab === "matches" ? activeIds[1] : undefined;
 
-  // Load only what's on screen
+  // ── Load only what's on screen ──
   useEffect(() => {
-    if (tab === "auction") fetchDay(selectedDay);
-    else if (viewMatchId) fetchMatch(viewMatchId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, selectedDay, viewMatchId]);
+    if (isAuctionTab && activeAuctionId) {
+      fetchAuctionCards(activeAuctionId);
+      fetchAuctionMoments(activeAuctionId);
+    } else if (viewMatchId) {
+      fetchMatch(viewMatchId);
+    }
+  }, [isAuctionTab, activeAuctionId, viewMatchId, fetchAuctionCards, fetchAuctionMoments, fetchMatch]);
 
-  // Keep the selected day chip visible in the swipe rail
-  const selectedKey = tab === "auction" ? String(selectedDay) : (selectedMoment ?? "");
+  // Keep the selected chip visible in the swipe rail
+  const selectedKey = selectedMoment ?? "";
   useEffect(() => {
     const el = railRef.current?.querySelector<HTMLElement>(`[data-key="${selectedKey}"]`);
     el?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
@@ -237,8 +274,12 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
   };
 
   const refresh = () => {
-    if (tab === "auction") fetchDay(selectedDay, true);
-    else if (viewMatchId) fetchMatch(viewMatchId, true);
+    if (isAuctionTab && activeAuctionId) {
+      fetchAuctionCards(activeAuctionId, true);
+      fetchAuctionMoments(activeAuctionId, true);
+    } else if (viewMatchId) {
+      fetchMatch(viewMatchId, true);
+    }
   };
 
   // ── Render helpers ──
@@ -332,28 +373,68 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
       </span>
     ) : null;
 
-  // ── Auction tab: day rail + selected day's cards ──
+  // ── Dynamic Auction View: Moments Rail + Selected Moment's Cards ──
   const renderAuction = () => {
-    const meta = AUCTION_DAYS.find((d) => d.day === selectedDay)!;
-    const all = dayCache[selectedDay];
-    const cards = groupByAuctionDay(all ?? [])[0]?.cards ?? [];
+    if (loadingAuctions && adminAuctions.length === 0) {
+      return note("Loading auctions…");
+    }
+    if (adminAuctions.length === 0) {
+      return note("No auctions created yet in Admin. Add an auction in Admin to see it here.");
+    }
+
+    const allCards = activeAuctionId ? (auctionCardCache[activeAuctionId] ?? []) : [];
+    const dbMoments = activeAuctionId ? (auctionMomentCache[activeAuctionId] ?? []) : [];
+    const moments = groupAuctionMoments(allCards, dbMoments);
+    const activeKey = moments.find((m) => m.key === selectedMoment)?.key ?? moments[0]?.key ?? "";
+    const current = moments.find((m) => m.key === activeKey);
+    const cards = current?.cards ?? [];
+
+    const aTitle = activeAuction?.title || `${activeAuction?.league || "Cricket"} Auction`;
+    const metaDetails = [
+      activeAuction?.league,
+      activeAuction?.season ? `Season ${activeAuction.season}` : "",
+      activeAuction?.venue,
+      activeAuction?.city,
+      activeAuction?.startDate ? formatIST(activeAuction.startDate) : "",
+    ].filter(Boolean).join(" · ");
 
     return (
       <div className="flex flex-col md:flex-row gap-3 md:gap-4 flex-1 min-h-0">
         {renderRail(
-          "YOUR 15-DAY AUCTION JOURNEY",
-          AUCTION_DAYS.map((d) => ({ key: String(d.day), date: dayDateLabel(d.day), title: d.title, phase: d.phase })),
-          String(selectedDay),
-          (k) => setSelectedDay(Number(k))
+          "AUCTION MOMENTS",
+          moments.map((m, i) => ({
+            key: m.key,
+            date: String(i + 1).padStart(2, "0"),
+            title: m.label,
+            phase: m.phase,
+          })),
+          activeKey,
+          (k) => setSelectedMoment(k)
         )}
         <div className="flex-1 min-w-0 md:overflow-y-auto">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 4px 10px" }}>
-            <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>{meta.title}</h2>
-            {phaseBadge(meta.phase)}
+          <div style={{ padding: "4px 4px 10px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>{aTitle}</h2>
+              {phaseBadge(current?.phase || activeAuction?.status || "")}
+            </div>
+            {metaDetails && (
+              <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
+                {metaDetails}
+              </div>
+            )}
+            {current && (
+              <div style={{ fontSize: 12, color: "#d78bff", fontWeight: 700, marginTop: 6 }}>
+                {current.label}
+              </div>
+            )}
           </div>
-          {error && !all ? errorBox : (
+          {error && !auctionCardCache[activeAuctionId] ? errorBox : (
             <>
-              {!all ? note("Loading…") : cards.length === 0 ? note("No posts for this day yet.") : cards.map(renderCard)}
+              {loadingKey === `auction-${activeAuctionId}` && !auctionCardCache[activeAuctionId]
+                ? note("Loading posts…")
+                : cards.length === 0
+                ? note("No posts for this moment yet.")
+                : cards.map(renderCard)}
             </>
           )}
         </div>
@@ -402,6 +483,23 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
 
   const demoActive = demoNow !== null;
 
+  // ── Top tabs: Dynamic auctions from admin + Live Match + Match 2 ──
+  const topTabs = useMemo(() => {
+    const auctionTabsList: [string, string][] =
+      adminAuctions.length > 0
+        ? adminAuctions.map((a) => [
+            `auction_${a.id || a.auctionId}`,
+            a.title || `${a.league || "Cricket"} Auction`,
+          ])
+        : [["auction", "Auction"]];
+
+    return [
+      ...auctionTabsList,
+      ["live", tabLabel(activeIds[0], "Live Match")] as [string, string],
+      ["matches", tabLabel(activeIds[1], "Match 2")] as [string, string],
+    ];
+  }, [adminAuctions, activeIds]);
+
   return (
     <div className="mm-flat" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: C.bg, color: C.text }}>
       <style dangerouslySetInnerHTML={{ __html: FLAT_REPLIES_CSS }} />
@@ -413,21 +511,28 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
         <button onClick={refresh} style={{ ...chipStyle(false), marginLeft: "auto" }}>Refresh</button>
       </div>
 
-      {/* Tabs: always visible */}
-      <div style={{ display: "flex", gap: 8, padding: "10px 14px 0" }}>
-        {([
-          ["auction", "Auction"],
-          ["live", tabLabel(activeIds[0], "Live Match")],
-          ["matches", tabLabel(activeIds[1], "Match 2")],
-        ] as [RoomTab, string][]).map(([k, label]) => (
-          <button
-            key={k}
-            onClick={() => switchTab(k)}
-            style={{ ...chipStyle(tab === k), flex: 1, padding: "10px 6px", fontSize: 12, borderRadius: 10 }}
-          >
-            {label}
-          </button>
-        ))}
+      {/* Dynamic top tabs (all admin auctions shown as tabs + matches) */}
+      <div style={{ display: "flex", gap: 8, padding: "10px 14px 0", overflowX: "auto", scrollbarWidth: "none" }}>
+        {topTabs.map(([k, label]) => {
+          const isActive = tab === k;
+          return (
+            <button
+              key={k}
+              onClick={() => switchTab(k)}
+              style={{
+                ...chipStyle(isActive),
+                flex: topTabs.length <= 3 ? 1 : "0 0 auto",
+                padding: "10px 12px",
+                fontSize: 12,
+                borderRadius: 10,
+                minWidth: 90,
+                textAlign: "center",
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Dev demo toggle: only when ?demoNow= is in the URL */}
@@ -444,7 +549,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
         className="flex flex-col overflow-y-auto md:overflow-hidden"
         style={{ flex: 1, minHeight: 0, padding: "12px 14px 24px" }}
       >
-        {tab === "auction" ? renderAuction() : renderMatchTab(viewMatchId)}
+        {isAuctionTab ? renderAuction() : renderMatchTab(viewMatchId)}
       </div>
     </div>
   );
