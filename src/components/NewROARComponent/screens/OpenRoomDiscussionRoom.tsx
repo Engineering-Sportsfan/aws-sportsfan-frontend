@@ -5636,6 +5636,7 @@ export default function OpenRoomDiscussionRoom({
 
     // ── TOP EVENT SWITCHER: Auction Journey & Followed Matches Filter ──
     const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+    const [adminAuctions, setAdminAuctions] = useState<any[]>([]);
     const [followedMatches, setFollowedMatches] = useState<any[]>(() => {
         if (typeof window !== "undefined") {
             try {
@@ -5649,6 +5650,26 @@ export default function OpenRoomDiscussionRoom({
         }
         return [];
     });
+
+    // Fetch Admin Auctions on Mount (shows on top tab without needing to follow)
+    useEffect(() => {
+        let cancelled = false;
+        const fetchAuctions = async () => {
+            try {
+                const res = await axios.get(`/api/auctions?limit=50&_t=${Date.now()}`, {
+                    timeout: REQUEST_TIMEOUT_MS,
+                });
+                const list = res.data?.data || res.data?.auctions || (Array.isArray(res.data) ? res.data : []);
+                if (!cancelled && Array.isArray(list)) {
+                    setAdminAuctions(list);
+                }
+            } catch (err) {
+                console.warn("[OpenRoomDiscussionRoom] Failed to fetch auctions:", err);
+            }
+        };
+        fetchAuctions();
+        return () => { cancelled = true; };
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -5683,12 +5704,44 @@ export default function OpenRoomDiscussionRoom({
     }, [currentUserId, userProfile]);
 
     const eventTabs = React.useMemo(() => {
-        const tabs: { id: string; label: string; sublabel?: string; isLive?: boolean }[] = [
-            { id: "AUCTION", label: "AUCTION JOURNEY - 9–23 DEC" },
-        ];
+        const tabs: { id: string; label: string; sublabel?: string; isLive?: boolean; isAuction?: boolean }[] = [];
+        const seen = new Set<string>();
 
-        const seen = new Set<string>(["AUCTION"]);
+        // 1. All Admin Auctions show on tab WITHOUT needing to follow
+        if (adminAuctions.length > 0) {
+            adminAuctions.forEach((a) => {
+                const aid = String(a.auctionId || a.id || "").replace(/^AUCTION#/i, "").trim();
+                if (aid && !seen.has(aid)) {
+                    seen.add(aid);
+                    let sublabel = a.status === "live" ? "LIVE" : "AUCTION";
+                    if (a.startDate) {
+                        try {
+                            const d = new Date(a.startDate);
+                            if (!isNaN(d.getTime())) {
+                                sublabel = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toUpperCase();
+                            }
+                        } catch {}
+                    }
+                    tabs.push({
+                        id: aid,
+                        label: a.title || `${a.league || "Cricket"} Auction`,
+                        sublabel,
+                        isLive: a.status === "live",
+                        isAuction: true,
+                    });
+                }
+            });
+        } else {
+            tabs.push({
+                id: "AUCTION",
+                label: "AUCTION",
+                sublabel: "UPCOMING",
+                isAuction: true,
+            });
+            seen.add("AUCTION");
+        }
 
+        // 2. Matches ONLY show if followed
         followedMatches.forEach(fm => {
             const mid = String(fm.matchId || "").replace(/^MATCH#/i, "").trim();
             if (mid && !seen.has(mid)) {
@@ -5696,14 +5749,44 @@ export default function OpenRoomDiscussionRoom({
                 tabs.push({
                     id: mid,
                     label: fm.matchTitle || `${fm.teamA || "Team 1"} vs ${fm.teamB || "Team 2"}`,
-                    sublabel: fm.date || "10 DEC",
+                    sublabel: fm.date || "UPCOMING",
                     isLive: fm.status === "live",
+                    isAuction: false,
                 });
             }
         });
 
         return tabs;
-    }, [followedMatches]);
+    }, [adminAuctions, followedMatches]);
+
+    // When an auction tab is selected, fetch that auction's cards to guarantee they are loaded
+    useEffect(() => {
+        if (!selectedEventId) return;
+        const activeTab = eventTabs.find(t => t.id === selectedEventId);
+        if (activeTab?.isAuction && selectedEventId !== "AUCTION") {
+            const fetchAuctionEngagements = async () => {
+                try {
+                    const res = await axios.get(
+                        `/api/engagements?excludeFlipArena=true&auctionId=${encodeURIComponent(selectedEventId)}&limit=50&_t=${Date.now()}`,
+                        { timeout: REQUEST_TIMEOUT_MS }
+                    );
+                    const list = res.data?.engagements || res.data?.data || (Array.isArray(res.data) ? res.data : []);
+                    if (list.length > 0) {
+                        const cleanMatchId = selectedEventId;
+                        const formatted = list.map((e: any) => normalizeEngagement(e, cleanMatchId));
+                        setMatchEngagements(prev => {
+                            const have = new Set(prev.map(p => p.id));
+                            const additions = formatted.filter((f: any) => !have.has(f.id));
+                            return additions.length > 0 ? [...prev, ...additions] : prev;
+                        });
+                    }
+                } catch (e) {
+                    console.warn("[OpenRoomDiscussionRoom] Failed to fetch auction engagements:", e);
+                }
+            };
+            fetchAuctionEngagements();
+        }
+    }, [selectedEventId, eventTabs]);
 
     const handleToggleEventTab = (eventId: string) => {
         setSelectedEventId(prev => (prev === eventId ? null : eventId));
@@ -7712,30 +7795,49 @@ export default function OpenRoomDiscussionRoom({
             return allCombined;
         }
 
-        const cleanFilter = selectedEventId.replace(/^MATCH#/i, "").trim().toLowerCase();
+        const cleanFilter = selectedEventId.replace(/^(MATCH|AUCTION)#/i, "").trim().toLowerCase();
+        const activeEventTab = eventTabs.find(t => t.id === selectedEventId);
+        const isAuctionEvent = Boolean(activeEventTab?.isAuction || cleanFilter === "auction" || cleanFilter.startsWith("auc-"));
 
         return allCombined.filter((item) => {
-            if (cleanFilter === "auction") {
-                const text = String(item.data?.text || item.data?.title || item.data?.question || "").toLowerCase();
-                const mId = String(item.data?.matchId || "").toLowerCase();
-                const type = String(item.data?.type || "").toLowerCase();
-                return mId === "auction" || type === "auction" || text.includes("auction");
-            }
+            const itemAuctionId = String(
+                (item.data as any)?.auctionId ||
+                (item.data as any)?.auction_id ||
+                ""
+            ).replace(/^(MATCH|AUCTION)#/i, "").trim().toLowerCase();
 
             const itemMatchId = String(
                 item.data?.matchId ||
                 item.data?.match_id ||
                 (item.kind === "match_snapshot_summary" || item.kind === "fan_of_the_match" || item.kind === "player_match_summary" ? roomMatchId : "") ||
                 ""
-            ).replace(/^MATCH#/i, "").trim().toLowerCase();
+            ).replace(/^(MATCH|AUCTION)#/i, "").trim().toLowerCase();
+
+            if (isAuctionEvent) {
+                if (cleanFilter !== "auction") {
+                    if (itemAuctionId && itemAuctionId === cleanFilter) return true;
+                    if (itemMatchId && itemMatchId === cleanFilter) return true;
+                }
+                const text = String(item.data?.text || item.data?.title || item.data?.question || "").toLowerCase();
+                const type = String(item.data?.type || "").toLowerCase();
+                const source = String((item.data as any)?.source || (item.data as any)?.engSource || "").toLowerCase();
+                return (
+                    itemAuctionId === cleanFilter ||
+                    itemMatchId === cleanFilter ||
+                    Boolean((item.data as any)?.isAuctionMoment) ||
+                    source === "auction_moment" ||
+                    type === "auction" ||
+                    text.includes("auction")
+                );
+            }
 
             if (item.kind === "post") {
                 return itemMatchId === cleanFilter || (!itemMatchId && cleanFilter === (roomMatchId || "").replace(/^MATCH#/i, "").toLowerCase());
             }
 
-            return itemMatchId === cleanFilter;
+            return itemMatchId === cleanFilter || itemAuctionId === cleanFilter;
         });
-    }, [filteredPosts, matchEngagements, recognitions, outcomeReveals, userMatchSummary, matchSnapshotSummary, fanOfTheMatchSummary, engagementFilter, userUsername, userProfile?.username, currentUserIdCandidates, selectedEventId, roomMatchId]);
+    }, [filteredPosts, matchEngagements, recognitions, outcomeReveals, userMatchSummary, matchSnapshotSummary, fanOfTheMatchSummary, engagementFilter, userUsername, userProfile?.username, currentUserIdCandidates, selectedEventId, roomMatchId, eventTabs]);
 
     const renderReactionPicker = (p: any) => {
         const lo = localReactions[p.id];

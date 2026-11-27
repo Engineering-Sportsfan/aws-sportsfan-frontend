@@ -109,6 +109,7 @@ export default function FanScorecardPage() {
   const [board, setBoard] = useState<Row[]>([]);
   const [rankInfo, setRankInfo] = useState<{ rank: number | null; total: number | null }>({ rank: null, total: null });
   const [resolvedId, setResolvedId] = useState<string | null>(null);
+  const [adminAuctions, setAdminAuctions] = useState<any[]>([]);
   const [followedMatches, setFollowedMatches] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -121,6 +122,17 @@ export default function FanScorecardPage() {
     }
     return [];
   });
+
+  useEffect(() => {
+    let off = false;
+    axios.get(`/api/auctions?limit=50&_t=${Date.now()}`)
+      .then((r) => {
+        const list = r.data?.data || r.data?.auctions || (Array.isArray(r.data) ? r.data : []);
+        if (!off && Array.isArray(list)) setAdminAuctions(list);
+      })
+      .catch(() => {});
+    return () => { off = true; };
+  }, []);
   const matchId = rawId === "latest" ? (resolvedId ?? "") : rawId;
   // "latest" -> real id. Own latest match when activity has loaded; otherwise (no activity, slow or failed
   // requests) the most recent finished match from /api/matches, so the URL always ends up with a match id.
@@ -269,10 +281,36 @@ export default function FanScorecardPage() {
   }, [board, mine, myName, myAvatar, matchSxp]);
 
   const eventTabs = useMemo(() => {
-    const tabs: { id: string; label: string; sublabel?: string; isLive?: boolean }[] = [
-      { id: "AUCTION", label: "AUCTION JOURNEY - 9–23 DEC" },
-    ];
-    const seen = new Set<string>(["AUCTION"]);
+    const tabs: { id: string; label: string; sublabel?: string; isLive?: boolean }[] = [];
+    const seen = new Set<string>();
+
+    if (adminAuctions.length > 0) {
+      adminAuctions.forEach((a) => {
+        const aid = String(a.auctionId || a.id || "").replace(/^AUCTION#/i, "").trim();
+        if (aid && !seen.has(aid)) {
+          seen.add(aid);
+          let sublabel = a.status === "live" ? "LIVE" : "AUCTION";
+          if (a.startDate) {
+            try {
+              const d = new Date(a.startDate);
+              if (!isNaN(d.getTime())) {
+                sublabel = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toUpperCase();
+              }
+            } catch {}
+          }
+          tabs.push({
+            id: aid,
+            label: a.title || `${a.league || "Cricket"} Auction`,
+            sublabel,
+            isLive: a.status === "live",
+          });
+        }
+      });
+    } else {
+      tabs.push({ id: "AUCTION", label: "AUCTION", sublabel: "UPCOMING" });
+      seen.add("AUCTION");
+    }
+
     followedMatches.forEach((fm) => {
       const mid = String(fm.matchId || "").replace(/^MATCH#/i, "").trim();
       if (mid && !seen.has(mid)) {
@@ -286,7 +324,7 @@ export default function FanScorecardPage() {
       }
     });
     return tabs;
-  }, [followedMatches]);
+  }, [adminAuctions, followedMatches]);
 
   const title = match?.team1 && match?.team2
     ? `${match.team1} vs ${match.team2}`
