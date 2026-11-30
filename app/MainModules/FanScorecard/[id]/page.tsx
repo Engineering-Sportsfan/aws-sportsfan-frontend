@@ -306,9 +306,6 @@ export default function FanScorecardPage() {
           });
         }
       });
-    } else {
-      tabs.push({ id: "AUCTION", label: "AUCTION", sublabel: "UPCOMING" });
-      seen.add("AUCTION");
     }
 
     followedMatches.forEach((fm) => {

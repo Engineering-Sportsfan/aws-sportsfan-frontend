@@ -491,7 +491,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
             `auction_${a.id || a.auctionId}`,
             a.title || `${a.league || "Cricket"} Auction`,
           ])
-        : [["auction", "Auction"]];
+        : [];
 
     return [
       ...auctionTabsList,

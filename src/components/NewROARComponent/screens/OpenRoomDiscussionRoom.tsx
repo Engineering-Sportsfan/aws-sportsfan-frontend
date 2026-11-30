@@ -5731,14 +5731,6 @@ export default function OpenRoomDiscussionRoom({
                     });
                 }
             });
-        } else {
-            tabs.push({
-                id: "AUCTION",
-                label: "AUCTION",
-                sublabel: "UPCOMING",
-                isAuction: true,
-            });
-            seen.add("AUCTION");
         }
 
         // 2. Matches ONLY show if followed
@@ -5780,6 +5772,8 @@ export default function OpenRoomDiscussionRoom({
                             return additions.length > 0 ? [...prev, ...additions] : prev;
                         });
                     }
+                    const hasMore = res.data?.pagination?.hasMore ?? (list.length >= 50);
+                    setEngHasMore(Boolean(hasMore));
                 } catch (e) {
                     console.warn("[OpenRoomDiscussionRoom] Failed to fetch auction engagements:", e);
                 }
@@ -5789,7 +5783,11 @@ export default function OpenRoomDiscussionRoom({
     }, [selectedEventId, eventTabs]);
 
     const handleToggleEventTab = (eventId: string) => {
-        setSelectedEventId(prev => (prev === eventId ? null : eventId));
+        setSelectedEventId(prev => {
+            const next = prev === eventId ? null : eventId;
+            setEngHasMore(true);
+            return next;
+        });
     };
     const [showNewPill, setShowNewPill] = useState(false);
     const isAtBottomRef = useRef(true);
@@ -6200,22 +6198,56 @@ export default function OpenRoomDiscussionRoom({
         }
     }, [roomId, roomMatchId, currentUserId, userProfile?.actualUserId, userProfile?.email]);
 
-    // ── "Show more": fetch the next 15 older match-moment engagements ──
+    // ── "Show more": fetch the next older engagements for the selected event (auction, match, or general room) ──
     const loadMoreEngagements = useCallback(async () => {
         if (loadingMoreEngRef.current || !engHasMore) return;
-        const times = matchEngagementsRef.current.map(engagementTime).filter(t => t > 0);
-        if (times.length === 0) return;
+
+        const cleanFilter = selectedEventId ? selectedEventId.replace(/^(MATCH|AUCTION)#/i, "").trim().toLowerCase() : null;
+        const activeEventTab = selectedEventId ? eventTabs.find(t => t.id === selectedEventId) : null;
+        const isAuctionEvent = Boolean(activeEventTab?.isAuction || cleanFilter === "auction" || cleanFilter?.startsWith("auc-"));
+
+        // Only consider engagements relevant to the active event filter to compute oldest
+        const relevantEngagements = matchEngagementsRef.current.filter(e => {
+            if (!cleanFilter) return true;
+            const itemAuctionId = String((e as any)?.auctionId || (e as any)?.auction_id || "").replace(/^(MATCH|AUCTION)#/i, "").trim().toLowerCase();
+            const itemMatchId = String(e.matchId || (e as any)?.match_id || "").replace(/^(MATCH|AUCTION)#/i, "").trim().toLowerCase();
+            if (isAuctionEvent) {
+                return (
+                    itemAuctionId === cleanFilter ||
+                    itemMatchId === cleanFilter ||
+                    Boolean((e as any)?.isAuctionMoment) ||
+                    String((e as any)?.source || "").toLowerCase() === "auction_moment" ||
+                    String(e.type || "").toLowerCase() === "auction"
+                );
+            }
+            return itemMatchId === cleanFilter || itemAuctionId === cleanFilter;
+        });
+
+        const times = (relevantEngagements.length > 0 ? relevantEngagements : matchEngagementsRef.current)
+            .map(engagementTime)
+            .filter(t => t > 0);
+        if (times.length === 0) {
+            setEngHasMore(false);
+            return;
+        }
         const oldest = Math.min(...times);
         loadingMoreEngRef.current = true;
         setLoadingMoreEng(true);
         try {
-            const cleanMatchId = roomMatchId ? String(roomMatchId).replace(/^MATCH#/, "").trim() : "";
+            const cleanMatchId = selectedEventId ? selectedEventId.replace(/^(MATCH|AUCTION)#/i, "").trim() : (roomMatchId ? String(roomMatchId).replace(/^MATCH#/, "").trim() : "");
             const engagementUserId = userProfile?.actualUserId || userProfile?.email || currentUserId;
             const userParam = engagementUserId ? `&userId=${encodeURIComponent(engagementUserId)}` : "";
-            const r = await axios.get(
-                `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${ENGAGEMENT_PAGE_SIZE}&before=${oldest}${userParam}`,
-                { timeout: REQUEST_TIMEOUT_MS }
-            );
+
+            let endpoint = `/api/engagements?excludeFlipArena=true&limit=${ENGAGEMENT_PAGE_SIZE}&before=${oldest}${userParam}`;
+            if (isAuctionEvent && selectedEventId && selectedEventId !== "AUCTION") {
+                endpoint += `&auctionId=${encodeURIComponent(selectedEventId)}`;
+            } else if (cleanFilter && !isAuctionEvent) {
+                endpoint += `&matchId=${encodeURIComponent(selectedEventId!)}`;
+            } else {
+                endpoint += `&source=match_moment`;
+            }
+
+            const r = await axios.get(endpoint, { timeout: REQUEST_TIMEOUT_MS });
             const d = r.data;
             const list: any[] = d?.engagements || d?.data || (Array.isArray(d) ? d : []);
             const have = new Set(matchEngagementsRef.current.map(e => e.id));
@@ -6233,14 +6265,15 @@ export default function OpenRoomDiscussionRoom({
                     return [...prev, ...fresh.filter(e => !ids.has(e.id))];
                 });
             }
-            setEngHasMore(fresh.length > 0 && (d?.pagination?.hasMore ?? list.length >= ENGAGEMENT_PAGE_SIZE));
+            const apiHasMore = d?.pagination?.hasMore ?? (list.length >= ENGAGEMENT_PAGE_SIZE);
+            setEngHasMore(fresh.length > 0 && apiHasMore);
         } catch (e) {
             console.warn("load more engagements:", e);
         } finally {
             loadingMoreEngRef.current = false;
             setLoadingMoreEng(false);
         }
-    }, [engHasMore, roomMatchId, currentUserId, userProfile?.actualUserId, userProfile?.email]);
+    }, [engHasMore, selectedEventId, eventTabs, roomMatchId, currentUserId, userProfile?.actualUserId, userProfile?.email]);
 
     useEffect(() => {
         matchEngagementsRef.current = matchEngagements;
@@ -7978,7 +8011,7 @@ export default function OpenRoomDiscussionRoom({
                                 key={tab.id}
                                 type="button"
                                 onClick={() => handleToggleEventTab(tab.id)}
-                                className={`h-8 px-3 rounded-lg text-[10px] font-black tracking-wide uppercase transition-all duration-200 flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer select-none ${
+                                className={`h-8 px-3 rounded-lg text-[10px] font-black tracking-wide transition-all duration-200 flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer select-none ${
                                     isActive
                                         ? "bg-gradient-to-r from-[#2a0e28] to-[#1c0c20] border-2 border-[#e91e8c] text-white shadow-[0_0_14px_rgba(233,30,140,0.45)] ring-1 ring-[#e91e8c]/50"
                                         : "bg-white/[0.04] border border-white/15 text-white/70 hover:border-white/30 hover:bg-white/[0.08] hover:text-white"
