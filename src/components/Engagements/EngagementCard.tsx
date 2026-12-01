@@ -1031,6 +1031,7 @@ import { useUserProfile } from "@/context/UserProfileContext";
 import { useAuth } from "@/context/AuthContext";
 import { resolveEngagementViewer, useEngagementImpression } from "@/src/hooks/useEngagementImpression";
 import EngagementCommentsThread from "./EngagementCommentsThread";
+import { getEngagementTimestamp } from "@/utils/formatters";
 
 const COMMENTS_OPENED_EVENT = "engagement-comments-opened";
 
@@ -2650,6 +2651,8 @@ export default function EngagementCard({
         enabled: Boolean(item?.id && resolvedViewer.userId),
     });
 
+    const formattedTimestamp = getEngagementTimestamp(item);
+
     // ─────────────────────────────────────────────────────────────
     // VARIANT: "post" (Matches regular room discussion posts seamlessly)
     // ─────────────────────────────────────────────────────────────
@@ -2690,7 +2693,7 @@ export default function EngagementCard({
                             {item.creatorName || "SportsFan360"}
                         </span>
                         <span style={{ fontSize: 8, color: "rgba(255,255,255,0.48)", whiteSpace: "nowrap" }}>
-                            {timeAgo(item.createdAt)}
+                            {formattedTimestamp || timeAgo(item.createdAt)}
                         </span>
                         <span className={`text-[8px] font-extrabold uppercase px-1.5 py-0.2 rounded ${theme.badgeBg}`}>
                             {theme.label}
@@ -2862,11 +2865,18 @@ export default function EngagementCard({
                         </span>
                     )}
                 </div>
-                {item.sport && (
-                    <span className="text-[10px] text-white/40 uppercase tracking-wider font-semibold">
-                        {item.sport}
-                    </span>
-                )}
+                <div className="flex items-center gap-2">
+                    {formattedTimestamp && (
+                        <span className="text-[10px] text-white/40 whitespace-nowrap">
+                            {formattedTimestamp}
+                        </span>
+                    )}
+                    {item.sport && (
+                        <span className="text-[10px] text-white/40 uppercase tracking-wider font-semibold">
+                            {item.sport}
+                        </span>
+                    )}
+                </div>
             </div>
 
             {/* ── TITLE ── */}

@@ -3917,6 +3917,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import LeaderboardOverlayModal from "@/src/components/NewHomeComponents/LeaderboardOverlayModal";
 import ArenaEngagementModal from "./ArenaEngagementModal";
 import axios from "axios";
+import { formatShortTimestamp } from "@/utils/formatters";
 
 // ─── Channel filter chips (matching Figma specs & FlipLine layout) ───────────
 const ARENA_FILTER_CHIPS: Array<{
@@ -4051,32 +4052,7 @@ function getEngagementStartTime(item: EngagementItem): number {
 
 function formatEngagementPostingTime(item: EngagementItem): string {
   const ts = getEngagementPostingTime(item) || Number(item.createdAt) || Date.now();
-  const date = new Date(ts);
-  if (isNaN(date.getTime())) return "";
-
-  const timeStr = date.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  const now = new Date();
-  const isToday =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-
-  if (isToday) return timeStr;
-
-  const yesterday = new Date();
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    date.getDate() === yesterday.getDate() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getFullYear() === yesterday.getFullYear();
-
-  if (isYesterday) return `Yesterday, ${timeStr}`;
-
-  return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${timeStr}`;
+  return formatShortTimestamp(ts);
 }
 
 // ─── Single-Vote Local Persistence Helpers ──────────────────────────────────

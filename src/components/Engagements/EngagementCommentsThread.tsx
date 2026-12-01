@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { Heart, MessageSquare, Reply, Send, Trash2, ChevronDown, ChevronUp, CornerDownRight } from "lucide-react";
 import axios from "axios";
 import { useUserProfile } from "@/context/UserProfileContext";
+import { formatShortTimestamp } from "@/utils/formatters";
 
 export interface ThreadComment {
     id: string;
@@ -772,7 +773,7 @@ export default function EngagementCommentsThread({
                             >
                                 {comment.userName}
                             </span>
-                            <span className="text-[9px] text-white/35 shrink-0">{timeAgo(comment.createdAt)}</span>
+                            <span className="text-[9px] text-white/35 shrink-0">{formatShortTimestamp(comment.createdAt) || timeAgo(comment.createdAt)}</span>
                         </div>
                         <p className={`${isRoot ? "text-[11px] text-white/85" : "text-[10px] text-white/80"} leading-relaxed break-words`}>
                             {hasMention && <strong className="text-[#e91e8c] font-semibold mr-1">{mentionPart}</strong>}

@@ -10,7 +10,7 @@ import { ChevronLeft } from "lucide-react";
 import { useUserProfile } from "@/context/UserProfileContext";
 import EngagementCard from "@/components/Engagements/EngagementCard";
 import TonightScheduleWidget from "../components/TonightScheduleWidget";
-import { MATCH_INFO, cardTime, formatIST, hasAuctionId, cleanMatchId, matchInfoFor } from "./matchMomentRoomUtils";
+import { MATCH_INFO, cardTime, hasAuctionId, cleanMatchId, matchInfoFor } from "./matchMomentRoomUtils";
 
 // Set NEXT_PUBLIC_MATCH_FEED_ROOM_ID per environment (dev / release / prod). Falls back to the dev room.
 export const MATCH_FEED_ROOM_ID =
@@ -39,12 +39,10 @@ const btn: React.CSSProperties = {
   whiteSpace: "nowrap",
 };
 
-// Scoped CSS: flat replies, no countdown chip, stored IST timestamp in place of "now" (same approach as MatchMomentRoom).
+// Scoped CSS: flat replies, no countdown chip (EngagementCard renders the consistent timestamp directly).
 const CSS = `
 .mf-flat [class*="border-l-2"], .mf-flat [class*="border-l "] { margin-left: 0 !important; padding-left: 0 !important; border-left: 0 !important; }
 .mf-flat span[class*="font-mono"][class*="text-amber-400"] { display: none !important; }
-.mf-card span[style*="font-size: 8px"][style*="white-space: nowrap"] { font-size: 0 !important; }
-.mf-card span[style*="font-size: 8px"][style*="white-space: nowrap"]::after { content: var(--ts); font-size: 9px; }
 `;
 
 const istDateKey = (ms: number) =>
@@ -176,7 +174,7 @@ export default function MatchFeedRoom({ roomId, roomName, onBack }: Props) {
                   <span style={{ fontSize: 10, color: C.muted }}>{g.cards.length} post{g.cards.length === 1 ? "" : "s"}</span>
                 </div>
                 {g.cards.map((e) => (
-                  <div key={e.id} className="mf-card" style={{ marginBottom: 12, ["--ts" as any]: JSON.stringify(formatIST(cardTime(e))) }}>
+                  <div key={e.id} className="mf-card" style={{ marginBottom: 12 }}>
                     <div style={{ fontSize: 9, fontWeight: 900, letterSpacing: 1.2, color: "#bb8cff", margin: "0 2px 4px" }}>{tag(e)}</div>
                     <EngagementCard
                       item={{ ...e, creatorName: "SportsFan360", creatorAvatar: "/images/sportsfan360logo.png" }}

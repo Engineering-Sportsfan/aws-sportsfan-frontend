@@ -61,11 +61,8 @@ const chipStyle = (active: boolean): React.CSSProperties => ({
 const FLAT_REPLIES_CSS = `
 .mm-flat [class*="border-l-2"], .mm-flat [class*="border-l "] { margin-left: 0 !important; padding-left: 0 !important; border-left: 0 !important; }
 .mm-rail::-webkit-scrollbar { display: none; }
-/* Demo: no running countdown chip on cards; the stored IST timestamp above each card is shown instead. */
+/* Demo: no running countdown chip on cards; the formatted timestamp in the card header is shown instead. */
 .mm-flat span[class*="font-mono"][class*="text-amber-400"] { display: none !important; }
-/* Header "now / 5m" text -> the stored IST timestamp (set per card via --ts). */
-.mm-card span[style*="font-size: 8px"][style*="white-space: nowrap"] { font-size: 0 !important; }
-.mm-card span[style*="font-size: 8px"][style*="white-space: nowrap"]::after { content: var(--ts); font-size: 9px; }
 `;
 
 const tabLabel = (matchId: string | undefined, fallback: string) =>
@@ -284,7 +281,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
 
   // ── Render helpers ──
   const renderCard = (e: any) => (
-    <div key={e.id} className="mm-card" style={{ marginBottom: 12, ["--ts" as any]: JSON.stringify(formatIST(cardTime(e))) }}>
+    <div key={e.id} className="mm-card" style={{ marginBottom: 12 }}>
       <EngagementCard
         item={{
           ...e,

@@ -67,3 +67,49 @@ export function formatDuration(seconds: number): string {
   const s = (seconds % 60).toString().padStart(2, "0");
   return `${m}:${s}`;
 }
+
+/** Parse a numeric (ms or sec) or string timestamp into a valid Date, or null if invalid. */
+export function parseValidDate(ts?: number | string | null): Date | null {
+  if (ts === undefined || ts === null || ts === "") return null;
+  let ms: number;
+  if (typeof ts === "number") {
+    ms = ts > 0 && ts < 1e11 ? ts * 1000 : ts;
+  } else {
+    const trimmed = String(ts).trim();
+    const num = Number(trimmed);
+    if (Number.isFinite(num) && num > 0) {
+      ms = num < 1e11 ? num * 1000 : num;
+    } else {
+      ms = new Date(trimmed).getTime();
+    }
+  }
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Format a timestamp consistently as e.g. "Nov 18 · 11:43 AM". */
+export function formatShortTimestamp(ts?: number | string | null): string {
+  const d = parseValidDate(ts);
+  if (!d) return "";
+  const datePart = d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  const timePart = d.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${datePart} · ${timePart}`;
+}
+
+/** Resolve and format the display timestamp for an engagement/card object. */
+export function getEngagementTimestamp(item: any): string {
+  if (!item) return "";
+  const raw = item.isScheduled
+    ? (item.scheduledStartTime || item.startTime || item.postingTime || item.postedAt || item.createdAt || item.engCreatedAt || item.updatedAt)
+    : (item.postingTime || item.postedAt || item.createdAt || item.engCreatedAt || item.startTime || item.scheduledStartTime || item.updatedAt);
+  return formatShortTimestamp(raw);
+}
+

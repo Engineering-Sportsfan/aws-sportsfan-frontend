@@ -3538,6 +3538,7 @@ import EngagementCard from "@/components/Engagements/EngagementCard";
 import TonightScheduleWidget from "../components/TonightScheduleWidget";
 import { resolveSharedMatchId } from "../components/matchScorecard";
 import type { EngagementItem } from "@/types/engagements";
+import { formatShortTimestamp } from "@/utils/formatters";
 
 const REQUEST_TIMEOUT_MS = 12000;
 const PRESENCE_TIMEOUT_MS = 20000;
@@ -4428,7 +4429,7 @@ function InlineRecognitionCard({
 }) {
     const themeColor = item.themeColor || "#f59e0b";
     const rewards = item.rewards || { totalSxp: 25, accuracySxp: 15, participationSxp: 10 };
-    const dateStr = item.createdAt ? new Date(getTimestamp(item.createdAt)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const dateStr = formatShortTimestamp(item.createdAt);
     const itemId = String(item.recognitionId || item.id || "").trim();
     const effectiveUserId =
         (currentUserId && currentUserId !== "fan_guest" ? currentUserId : null) ||
@@ -4807,7 +4808,7 @@ function InlineOutcomeRevealCard({
     currentUserId?: string;
     matchId?: string;
 }) {
-    const dateStr = item.createdAt ? new Date(getTimestamp(item.createdAt)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const dateStr = formatShortTimestamp(item.createdAt);
     const winningText = item.winningChoiceText || item.winningChoiceId || "Resolved";
     const bonusPoints = item.bonusPoints || 10;
     const itemId = String(item.id || item.engagementId || "").trim();
@@ -6587,7 +6588,7 @@ export default function OpenRoomDiscussionRoom({
             resolvedAt: m.resolvedAt ?? null,
             correctVote: m.correctVote ?? null,
             accuracyAwarded: m.accuracyAwarded ?? false,
-            timeAgo: new Date(m.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }) + " · " + new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            timeAgo: formatShortTimestamp(m.createdAt) || "now",
             createdAt: m.createdAt,
             type: m.type,
             mediaUrls: m.mediaUrls,
@@ -6665,7 +6666,7 @@ export default function OpenRoomDiscussionRoom({
                     latestCreatedAtRef.current = Math.max(...incoming.map((m: any) => m.createdAt));
                     setPosts(prev => {
                         const existingIds = new Set(prev.map(p => p.id));
-                        const fresh = incoming.filter((m: any) => !existingIds.has(m.msgId)).map((m: any) => ({ ...mapMessage(m), timeAgo: "now" }));
+                        const fresh = incoming.filter((m: any) => !existingIds.has(m.msgId)).map((m: any) => mapMessage(m));
                         if (fresh.length > 0) playSound("post");
                         return fresh.length > 0 ? [...prev, ...fresh] : prev;
                     });
@@ -6764,7 +6765,7 @@ export default function OpenRoomDiscussionRoom({
                     const known = new Set([...prev, ...morePostsRef.current].map(p => p.id));
                     const missing = incoming
                         .filter((m: any) => !known.has(m.msgId))
-                        .map((m: any) => ({ ...mapMessage(m), timeAgo: "now" }));
+                        .map((m: any) => mapMessage(m));
                     return missing.length > 0 ? [...updatedPrev, ...missing] : updatedPrev;
                 });
                 setMorePosts(prev => prev.map(p => {
@@ -6957,7 +6958,7 @@ export default function OpenRoomDiscussionRoom({
 
     const optimisticSwap = useCallback((tempId: string, realMsg?: any) => {
         if (!realMsg) { setPosts(p => p.filter(x => x.id !== tempId)); return; }
-        setPosts(p => p.map(x => x.id === tempId ? { ...mapMessage(realMsg), timeAgo: "now" } : x));
+        setPosts(p => p.map(x => x.id === tempId ? mapMessage(realMsg) : x));
     }, [mapMessage]);
 
     useEffect(() => { onRegisterInjectPost?.(injectPost); }, [injectPost, onRegisterInjectPost]);
@@ -7393,7 +7394,7 @@ export default function OpenRoomDiscussionRoom({
                             userVote: null,
                             sideA: m.sideA ?? null,
                             sideB: m.sideB ?? null,
-                            timeAgo: "now",
+                            timeAgo: formatShortTimestamp(m.createdAt || Date.now()) || "now",
                             createdAt: m.createdAt || Date.now(),
                             type: m.type,
                             mediaUrls: m.mediaUrls,
@@ -7471,7 +7472,7 @@ export default function OpenRoomDiscussionRoom({
                 if (belongsToView) {
                     setPosts(p => {
                         if (m?.msgId && p.some(post => post.id === m.msgId)) return p.filter(post => post.id !== tempId);
-                        return p.map(post => post.id === tempId ? { ...post, id: m?.msgId || tempId, authorUid: m?.authorUid, authorEmail: m?.authorEmail, status: "sent", timeAgo: "now", createdAt: m?.createdAt || Date.now(), memGifUrl: m?.memGifUrl, channelId: effectiveMsgChannelId } : post);
+                        return p.map(post => post.id === tempId ? { ...post, id: m?.msgId || tempId, authorUid: m?.authorUid, authorEmail: m?.authorEmail, status: "sent", timeAgo: formatShortTimestamp(m?.createdAt || Date.now()) || "now", createdAt: m?.createdAt || Date.now(), memGifUrl: m?.memGifUrl, channelId: effectiveMsgChannelId } : post);
                     });
                     setNewlyPostedIds(prev => new Set([...prev, m?.msgId || tempId]));
                     playSound("post");
