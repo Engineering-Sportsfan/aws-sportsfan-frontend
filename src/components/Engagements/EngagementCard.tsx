@@ -1055,6 +1055,21 @@ function timeAgo(ts?: number | string): string {
     return `${Math.floor(diff / 86400000)}d`;
 }
 
+export function formatRemainingDuration(remainingMs: number): string {
+    const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (days > 0) {
+        return `${days}d ${String(hours).padStart(2, "0")}h ${String(mins).padStart(2, "0")}m`;
+    }
+    if (hours > 0) {
+        return `${hours}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
+    }
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 export function useRunningCountdown(
     timerMinutes?: number,
     createdAt?: number | string,
@@ -1084,10 +1099,7 @@ export function useRunningCountdown(
     const remainingMs = endMs === null ? (timerMinutes || 4) * 60 * 1000 : endMs - now;
     if (endMs !== null && remainingMs <= 0) return "Expired";
 
-    const totalSec = Math.floor(remainingMs / 1000);
-    const m = Math.floor(totalSec / 60);
-    const s = totalSec % 60;
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    return formatRemainingDuration(remainingMs);
 }
 
 export interface FollowMatchCountdownState {
@@ -1321,7 +1333,7 @@ export default function EngagementCard({
 
     // Live Running Timer (ticks every second)
     const runningTimer = useRunningCountdown(item.timerMinutes, item.createdAt, item.expiresAt);
-    // Outcome set by the admin (prediction / debate): the post is resolved and has a winning option.
+    // Outcome set by the admin or engagement already completed/settled -> show Resolved.
     const anyItem = item as any;
     const winningOptionId = String(
         anyItem.winningChoiceId ??
@@ -1329,13 +1341,21 @@ export default function EngagementCard({
         anyItem.predictionData?.winningChoiceId ??
         anyItem.debateData?.winningChoiceId ??
         anyItem.debateData?.verdict ??
+        anyItem.questionData?.correctOptionId ??
+        anyItem.quizData?.correctOptionId ??
         ""
     ).trim();
+    const statusLower = String(anyItem.status || "").trim().toLowerCase();
     const isResolved =
-        (item.type === "prediction" || item.type === "debate") &&
-        (["settled", "resolved"].includes(String(anyItem.status || "").toLowerCase()) || winningOptionId !== "");
+    ["settled", "resolved", "completed", "closed", "ended"].includes(statusLower) ||
+        Boolean(anyItem.resolvedAt) ||
+        ((item.type === "prediction" || item.type === "debate" || item.type === "question" || item.type === "quiz") && winningOptionId !== "");
     const isWinnerOption = (opt: any) =>
-        isResolved && (opt?.isWinner === true || (winningOptionId !== "" && String(opt?.id) === winningOptionId));
+    isResolved &&
+        (opt?.isWinner === true ||
+            (winningOptionId !== "" &&
+                (String(opt?.id) === winningOptionId ||
+                    String(opt?.text || "").trim().toLowerCase() === winningOptionId.toLowerCase())));
     // Voting closes when the countdown ends or the outcome is resolved; Follow & Match Result cards do not expire.
     const isNoTimerType = item.type === "follow" || item.type === "match_result" || item.type === "match_summary" || item.type === "fan_of_the_match" || item.type === "player_match_summary" || item.type === "user_summary";
     const isTimerExpired = !isNoTimerType && (runningTimer === "Expired" || isResolved);
@@ -2462,17 +2482,20 @@ export default function EngagementCard({
             quiz?.options?.length ? quiz.options :
                 item.options?.length ? item.options :
                     [{ id: "A", text: "Answer Option A" }, { id: "B", text: "Answer Option B" }];
-        const correctId = String(quiz?.correctOptionId ?? options[0]?.id ?? "A");
+        const rawCorrect = String(quiz?.correctOptionId ?? winningOptionId ?? quiz?.correctAnswer ?? anyItem.correctAnswer ?? options[0]?.id ?? "A").trim();
+        const showQuizOutcome = userVoted || isResolved;
 
         return (
             <div className="flex flex-col gap-1.5 mt-1">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {options.map((opt: any) => {
-                        const isChosen = selectedOptionId === opt.id;
-                        const isCorrectAnswer = opt.id === correctId;
+                        const isChosen = selectedOptionId === opt.id || selectedOptionId === opt.text;
+                        const isCorrectAnswer =
+                            String(opt.id) === rawCorrect ||
+                            (rawCorrect !== "" && String(opt.text || "").trim().toLowerCase() === rawCorrect.toLowerCase());
 
                         let btnStyle = "bg-white/5 border-white/10 text-white hover:bg-white/10";
-                        if (userVoted) {
+                            if (showQuizOutcome) {
                             if (isCorrectAnswer) {
                                 btnStyle = "bg-emerald-500/20 border-emerald-500/60 text-emerald-300 font-bold";
                             } else if (isChosen) {
@@ -2491,14 +2514,14 @@ export default function EngagementCard({
                                 className={`p-2 rounded-lg border text-left text-xs transition-all flex items-center justify-between ${btnStyle}`}
                             >
                                 <span>{opt.text}</span>
-                                {userVoted && isCorrectAnswer && <CheckCircle2 size={13} className="text-emerald-400" />}
-                                {userVoted && isChosen && !isCorrectAnswer && <XCircle size={13} className="text-rose-400" />}
+                                {showQuizOutcome && isCorrectAnswer && <CheckCircle2 size={13} className="text-emerald-400" />}
+                                {showQuizOutcome && isChosen && !isCorrectAnswer && <XCircle size={13} className="text-rose-400" />}
                             </button>
                         );
                     })}
                 </div>
 
-                {userVoted && quiz?.explanation && (
+                    { showQuizOutcome && quiz?.explanation && (
                     <div className="p-2 rounded-lg bg-white/5 border border-white/10 text-[10px] text-white/70 leading-relaxed mt-1">
                         <strong className="text-emerald-400">Explanation: </strong>
                         {quiz.explanation}

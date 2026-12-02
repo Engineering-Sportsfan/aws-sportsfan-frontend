@@ -4010,9 +4010,13 @@ interface FlipArenaProps {
 function formatCountdown(ms: number): string {
   if (ms <= 0) return "00:00";
   const totalSecs = Math.floor(ms / 1000);
-  const hours = Math.floor(totalSecs / 3600);
+  const days = Math.floor(totalSecs / 86400);
+  const hours = Math.floor((totalSecs % 86400) / 3600);
   const mins = Math.floor((totalSecs % 3600) / 60);
   const secs = totalSecs % 60;
+  if (days > 0) {
+    return `${days}d ${String(hours).padStart(2, "0")}h ${String(mins).padStart(2, "0")}m`;
+  }
   if (hours > 0) {
     return `${hours}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
   }
