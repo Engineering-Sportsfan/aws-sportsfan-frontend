@@ -5637,6 +5637,8 @@ export default function OpenRoomDiscussionRoom({
 
     // ── TOP EVENT SWITCHER: Auction Journey & Followed Matches Filter ──
     const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+    const selectedEventIdRef = useRef<string | null>(null);
+    useEffect(() => { selectedEventIdRef.current = selectedEventId; }, [selectedEventId]);
     const [adminAuctions, setAdminAuctions] = useState<any[]>([]);
     const [followedMatches, setFollowedMatches] = useState<any[]>(() => {
         if (typeof window !== "undefined") {
@@ -5752,6 +5754,9 @@ export default function OpenRoomDiscussionRoom({
         return tabs;
     }, [adminAuctions, followedMatches]);
 
+    const eventTabsRef = useRef(eventTabs);
+    useEffect(() => { eventTabsRef.current = eventTabs; }, [eventTabs]);
+
     // When an auction tab is selected, fetch that auction's cards to guarantee they are loaded
     useEffect(() => {
         if (!selectedEventId) return;
@@ -5759,18 +5764,26 @@ export default function OpenRoomDiscussionRoom({
         if (activeTab?.isAuction && selectedEventId !== "AUCTION") {
             const fetchAuctionEngagements = async () => {
                 try {
+                    const engagementUserId = userProfile?.actualUserId || userProfile?.email || currentUserId;
+                    const userParam = engagementUserId ? `&userId=${encodeURIComponent(engagementUserId)}` : "";
                     const res = await axios.get(
-                        `/api/engagements?excludeFlipArena=true&auctionId=${encodeURIComponent(selectedEventId)}&limit=50&_t=${Date.now()}`,
-                        { timeout: REQUEST_TIMEOUT_MS }
+                        `/api/engagements?excludeFlipArena=true&auctionId=${encodeURIComponent(selectedEventId)}&limit=50${userParam}&_t=${Date.now()}`,
+                        { timeout: REQUEST_TIMEOUT_MS, headers: { "Cache-Control": "no-cache" } }
                     );
                     const list = res.data?.engagements || res.data?.data || (Array.isArray(res.data) ? res.data : []);
                     if (list.length > 0) {
                         const cleanMatchId = selectedEventId;
-                        const formatted = list.map((e: any) => normalizeEngagement(e, cleanMatchId));
+                        const nowMs = Date.now();
+                        const formatted = list
+                            .filter((e: any) => !isEngagementScheduledFuture(e, nowMs))
+                            .map((e: any) => normalizeEngagement(e, cleanMatchId));
                         setMatchEngagements(prev => {
+                            if (prev.length === 0) return formatted;
+                            const freshById = new Map<string, EngagementItem>(formatted.map((f: EngagementItem) => [f.id, f]));
+                            const updated = prev.map(existing => freshById.get(existing.id) ?? existing);
                             const have = new Set(prev.map(p => p.id));
-                            const additions = formatted.filter((f: any) => !have.has(f.id));
-                            return additions.length > 0 ? [...prev, ...additions] : prev;
+                            const additions = formatted.filter((f: EngagementItem) => !have.has(f.id));
+                            return additions.length > 0 ? [...updated, ...additions] : updated;
                         });
                     }
                     const hasMore = res.data?.pagination?.hasMore ?? (list.length >= 50);
@@ -5781,7 +5794,7 @@ export default function OpenRoomDiscussionRoom({
             };
             fetchAuctionEngagements();
         }
-    }, [selectedEventId, eventTabs]);
+    }, [selectedEventId, eventTabs, currentUserId, userProfile?.actualUserId, userProfile?.email]);
 
     const handleToggleEventTab = (eventId: string) => {
         setSelectedEventId(prev => {
@@ -6172,13 +6185,20 @@ export default function OpenRoomDiscussionRoom({
             const cfg = { timeout: REQUEST_TIMEOUT_MS, headers: { "Cache-Control": "no-cache" } };
             const pick = (d: any) => d?.engagements || d?.data || (Array.isArray(d) ? d : []);
 
-            // Only the latest page is fetched (and polled). Older pages are loaded on demand
-            // by loadMoreEngagements ("Show more"). Every match-moment post is still shown in
-            // this room, whichever match it was created for.
+            // Only the latest page is fetched (and polled) in global view, or all auction engagements when an auction tab is active.
+            // Older pages are loaded on demand by loadMoreEngagements ("Show more"), and polls merge updates in place so loaded pages are never wiped out.
+            const activeEvId = selectedEventIdRef.current;
+            const activeEvTab = activeEvId ? eventTabsRef.current.find(t => t.id === activeEvId) : null;
+            const isAuctionSelected = Boolean(activeEvId && activeEvId !== "AUCTION" && (activeEvTab?.isAuction || activeEvId.toLowerCase().startsWith("auc-")));
+
+            const endpoint = isAuctionSelected
+                ? `/api/engagements?excludeFlipArena=true&auctionId=${encodeURIComponent(activeEvId!)}&limit=50${userParam}${bust}`
+                : `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${ENGAGEMENT_PAGE_SIZE}${userParam}${bust}`;
+
             let loaded: any[] = [];
             let apiHasMore: boolean | undefined;
             try {
-                const r = await axios.get(`/api/engagements?excludeFlipArena=true&source=match_moment&limit=${ENGAGEMENT_PAGE_SIZE}${userParam}${bust}`, cfg);
+                const r = await axios.get(endpoint, cfg);
                 loaded = pick(r.data);
                 apiHasMore = r.data?.pagination?.hasMore;
             } catch (e) {
@@ -6187,11 +6207,24 @@ export default function OpenRoomDiscussionRoom({
             }
 
             const nowMs = Date.now();
+            const targetMatchId = isAuctionSelected && activeEvId ? activeEvId : cleanMatchId;
             const formatted = loaded
                 .filter((e: any) => !isEngagementScheduledFuture(e, nowMs))
-                .map((e: any) => normalizeEngagement(e, cleanMatchId));
-            // The API is the source of truth for counts and per-user state: replace, don't merge.
-            setMatchEngagements(formatted);
+                .map((e: any) => normalizeEngagement(e, targetMatchId));
+
+            const isInitialLoad = matchEngagementsRef.current.length === 0;
+            // Merge fresh counts/user-state into existing list without discarding loaded "Show more" or auction-tab cards.
+            setMatchEngagements(prev => {
+                if (prev.length === 0) return formatted;
+                const freshById = new Map<string, EngagementItem>(formatted.map((f: EngagementItem) => [f.id, f]));
+                const updated = prev.map(existing => freshById.get(existing.id) ?? existing);
+                const existingIds = new Set(prev.map(p => p.id));
+                const additions = formatted.filter((f: EngagementItem) => !existingIds.has(f.id));
+                return additions.length > 0 ? [...additions, ...updated] : updated;
+            });
+            if (isInitialLoad && apiHasMore !== undefined) {
+                setEngHasMore(Boolean(apiHasMore));
+            }
         } catch (err) {
             console.error("fetchEngagements error:", err);
         } finally {
@@ -8033,7 +8066,10 @@ export default function OpenRoomDiscussionRoom({
                     {selectedEventId && (
                         <button
                             type="button"
-                            onClick={() => setSelectedEventId(null)}
+                            onClick={() => {
+                                setSelectedEventId(null);
+                                setEngHasMore(true);
+                            }}
                             className="h-8 px-2 rounded-lg text-[10px] font-bold text-white/50 hover:text-white/80 bg-white/5 hover:bg-white/10 transition-colors shrink-0 flex items-center gap-1"
                             title="Clear event filter and show all"
                         >
