@@ -3685,7 +3685,7 @@ function useCloseOnOtherThreadOpen(id: string, close: () => void) {
     }, [id]);
 }
 
-const ENGAGEMENT_PAGE_SIZE = 15;
+const ENGAGEMENT_PAGE_SIZE = 50;
 const ENGAGEMENT_POLL_MS = 10000;
 
 /** Best-effort creation time (ms) of an engagement, 0 if unknown. */
@@ -5797,6 +5797,7 @@ export default function OpenRoomDiscussionRoom({
     }, [selectedEventId, eventTabs, currentUserId, userProfile?.actualUserId, userProfile?.email]);
 
     const handleToggleEventTab = (eventId: string) => {
+        skipNextEngAutoScrollRef.current = true;
         setSelectedEventId(prev => {
             const next = prev === eventId ? null : eventId;
             setEngHasMore(true);
@@ -5806,6 +5807,9 @@ export default function OpenRoomDiscussionRoom({
     const [showNewPill, setShowNewPill] = useState(false);
     const isAtBottomRef = useRef(true);
     const seenEngIdsRef = useRef<Set<string> | null>(null);
+    const maxSeenEngTsRef = useRef<number>(0);
+    const skipNextEngAutoScrollRef = useRef<boolean>(false);
+    const initialRoomScrollKeyRef = useRef<string | null>(null);
     const engSortFallbackRef = useRef<Map<string, number>>(new Map());
     const [engHasMore, setEngHasMore] = useState(true);
     const [loadingMoreEng, setLoadingMoreEng] = useState(false);
@@ -7134,9 +7138,14 @@ export default function OpenRoomDiscussionRoom({
         return () => list.removeEventListener("scroll", handleScroll);
     }, [loadMoreMsgs]);
 
-    // initial jump to bottom, only after posts AND engagements are loaded
+    // initial jump to bottom, once per room after posts AND engagements are loaded
+    // Do NOT depend on matchEngagements.length, otherwise clicking "Show more" to load older
+    // items (e.g. Pre-Auction Dec 13-15) or toggling event tabs yanks scroll back down to bottom.
     useEffect(() => {
         if (!feedReady) return;
+        const roomKey = roomId || "__default__";
+        if (initialRoomScrollKeyRef.current === roomKey && initialScrollDoneRef.current) return;
+        initialRoomScrollKeyRef.current = roomKey;
         initialScrollDoneRef.current = false;
         const t1 = setTimeout(() => {
             scrollToBottom(false);
@@ -7149,7 +7158,7 @@ export default function OpenRoomDiscussionRoom({
             scrollToBottom(false);
         }, 700);
         return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
-    }, [feedReady, matchEngagements.length, scrollToBottom]);
+    }, [feedReady, roomId, scrollToBottom]);
 
     // new posts: follow only if user is at bottom, else show pill
     useEffect(() => {
@@ -7161,14 +7170,34 @@ export default function OpenRoomDiscussionRoom({
         prevPostCountRef.current = newCount;
     }, [posts.length, scrollToBottom]);
 
-    // new engagement: always scroll down so user notices it
+    // new engagement: scroll down only for genuinely newer live items (never for "Show more" backlog or tab switches)
     useEffect(() => {
         if (!engagementsLoaded) return;
         const ids = new Set(matchEngagements.map(e => e.id));
-        if (seenEngIdsRef.current === null) { seenEngIdsRef.current = ids; return; }
-        const fresh = [...ids].filter(id => !seenEngIdsRef.current!.has(id));
+        const newestTs = matchEngagements.reduce((mx, e) => {
+            const t = Number(e.createdAt || e.updatedAt || 0) || 0;
+            return t > mx ? t : mx;
+        }, 0);
+        if (seenEngIdsRef.current === null) {
+            seenEngIdsRef.current = ids;
+            maxSeenEngTsRef.current = newestTs;
+            return;
+        }
+        const prevIds = seenEngIdsRef.current;
+        const prevMaxTs = maxSeenEngTsRef.current;
+        const fresh = matchEngagements.filter(e => !prevIds.has(e.id));
         seenEngIdsRef.current = ids;
-        if (fresh.length > 0) {
+        if (newestTs > prevMaxTs) maxSeenEngTsRef.current = newestTs;
+
+        if (skipNextEngAutoScrollRef.current || engScrollRestoreRef.current) {
+            skipNextEngAutoScrollRef.current = false;
+            return;
+        }
+        const hasLiveNewerItem = prevMaxTs > 0 && fresh.some(e => {
+            const t = Number(e.createdAt || e.updatedAt || 0) || 0;
+            return t > prevMaxTs;
+        });
+        if (hasLiveNewerItem) {
             setTimeout(() => scrollToBottom(true), 80);
             setTimeout(() => scrollToBottom(true), 300);
             onToast("New engagement added 🎯");

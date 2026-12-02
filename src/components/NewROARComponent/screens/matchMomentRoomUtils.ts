@@ -160,8 +160,19 @@ export function groupAuctionMoments(cards: any[], momentsFromApi: any[] = []): M
   if (Array.isArray(momentsFromApi) && momentsFromApi.length > 0) {
     return momentsFromApi.map((m, i) => {
       const key = String(m.id || m.momentId || `auc_m_${i}`).trim();
-      const label = String(m.matchMoment || m.event || m.description || `Moment ${i + 1}`).trim();
-      const phase = String(m.matchPhase || m.event || "Auction").trim();
+      const rawEvent = String(m.event || "").trim();
+      const rawMatchMoment = String(m.matchMoment || "").trim();
+      const rawMomentType = String(m.momentType || "").trim();
+      // Auction DB moments often put the category ("Announcement", "Player Profile") in matchMoment/momentType
+      // and the specific moment title in event; prefer the descriptive event when matchMoment is just the type.
+      const label = String(
+        (rawEvent && (!rawMatchMoment || rawMatchMoment.toLowerCase() === rawMomentType.toLowerCase())
+          ? rawEvent
+          : rawMatchMoment || rawEvent) ||
+        m.description ||
+        `Moment ${i + 1}`
+      ).trim();
+      const phase = String(m.phase || m.matchPhase || m.event || "Auction").trim();
       const matchingCards = cards.filter(
         (c) =>
           String(c.momentId || "").trim() === key ||
