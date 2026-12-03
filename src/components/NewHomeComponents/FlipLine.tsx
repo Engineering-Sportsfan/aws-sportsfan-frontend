@@ -28,6 +28,7 @@ import { fliplineService, FlipLineComment, FlipLineReply, FlipCard } from '@/ser
 import { useAuth } from '@/context/AuthContext';
 import FlipArena from './FlipArena';
 import { handleGoBack } from '@/utils/backButton';
+import { getDirectBackendUrl } from '@/lib/backendUrl';
 
 export type { FlipLineComment, FlipLineReply, FlipCard };
 
@@ -371,27 +372,23 @@ const DEFAULT_FILTER_CHIPS: FlipLineFilterChip[] = [
 ];
 
 async function fetchAdminData(endpoint: string): Promise<any> {
-  const backendBase =
-    process.env.NEXT_PUBLIC_BACKEND_URL ||
-    process.env.NEXT_PUBLIC_ADMIN_URL ||
-    'http://localhost:3001';
+  const directUrl = getDirectBackendUrl(endpoint);
 
-  // 1. Try relative endpoint (uses next.config rewrites)
-  try {
-    const res = await fetch(endpoint, { cache: 'no-store' });
-    if (res.ok) {
-      const data = await res.json();
-      return data;
-    }
-  } catch { }
+  // 1. Try direct backend URL first (bypasses frontend SSR proxy & leverages CDN caching)
+  if (directUrl !== endpoint) {
+    try {
+      const res = await fetch(directUrl);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch { }
+  }
 
-  // 2. Fallback to direct backend URL
+  // 2. Fallback to relative endpoint (uses next.config rewrites)
   try {
-    const fullUrl = `${backendBase.replace(/\/$/, '')}${endpoint}`;
-    const res = await fetch(fullUrl, { cache: 'no-store' });
+    const res = await fetch(endpoint);
     if (res.ok) {
-      const data = await res.json();
-      return data;
+      return await res.json();
     }
   } catch { }
 

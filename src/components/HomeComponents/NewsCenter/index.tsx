@@ -535,6 +535,7 @@ import { Heart, Share2, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-rea
 import { NewsArticle } from '../../../../types/news';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { getDirectBackendUrl } from '@/lib/backendUrl';
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -869,9 +870,8 @@ export default function NewsCenter() {
 
     const fetchNews = async () => {
       try {
-        const cricketRes = await fetch(`/api/cricket-articles?t=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache', 'Accept': 'application/json' },
+        const cricketRes = await fetch(getDirectBackendUrl(`/api/cricket-articles`), {
+          headers: { 'Accept': 'application/json' },
         });
 
         let cricketData: any = null;

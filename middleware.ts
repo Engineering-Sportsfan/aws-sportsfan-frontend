@@ -21,12 +21,12 @@ export async function middleware(request: NextRequest) {
         return pathname.startsWith(route);
     });
 
-    // Safely check NextAuth session without letting Edge runtime errors crash middleware
-    let session = null;
-    try {
-        session = await auth();
-    } catch {
-        session = null;
+    const isAuthEntryRoute =
+        pathname === '/' || pathname.startsWith('/auth/login') || pathname.startsWith('/auth/register');
+
+    // Public routes other than auth-entry pages never redirect, so skip token/session checks
+    if (isPublicRoute && !isAuthEntryRoute) {
+        return NextResponse.next();
     }
 
     const sessionToken =
@@ -39,6 +39,16 @@ export async function middleware(request: NextRequest) {
     const hasValidManualToken =
         Boolean(manualToken && manualToken !== "undefined" && manualToken !== "null" && manualToken.trim().length > 10);
 
+    // Only invoke NextAuth `auth()` when no cookie token is already present
+    let session = null;
+    if (!sessionToken && !hasValidManualToken) {
+        try {
+            session = await auth();
+        } catch {
+            session = null;
+        }
+    }
+
     const isLoggedIn = !!session?.user || !!sessionToken || hasValidManualToken;
 
     // 1. Unauthenticated users trying to access protected routes -> redirect to login (/)
@@ -49,7 +59,7 @@ export async function middleware(request: NextRequest) {
     }
 
     // 2. Already logged in users trying to access login pages -> redirect to HomePage
-    if (isLoggedIn && (pathname === '/' || pathname.startsWith('/auth/login') || pathname.startsWith('/auth/register'))) {
+    if (isLoggedIn && isAuthEntryRoute) {
         return NextResponse.redirect(new URL('/MainModules/HomePage', request.url));
     }
 

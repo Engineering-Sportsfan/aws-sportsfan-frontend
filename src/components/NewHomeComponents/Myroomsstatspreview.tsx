@@ -397,7 +397,7 @@ export default function RoarRooms() {
     const fetchAll = async () => {
       try {
         const roomsRes = await axios
-          .get(`/api/roar/rooms?t=${Date.now()}`)
+          .get(`/api/roar/rooms`)
           .catch((err) => {
             console.warn("[RoarRooms] GET /api/roar/rooms failed:", err?.response?.status, err?.message);
             return null;

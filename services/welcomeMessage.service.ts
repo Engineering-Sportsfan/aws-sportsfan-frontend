@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getDirectBackendUrl } from "@/lib/backendUrl";
 
 export interface RadarCardItem {
   id: string;
@@ -581,9 +582,8 @@ export function cleanAiResponse(rawAnswer: string, question?: string): string {
 export const welcomeMessageService = {
   async getWelcomeData(): Promise<WelcomeMessageDataResponse | null> {
     try {
-      const res = await axios.get(`/api/welcomemessage?_t=${Date.now()}`, {
+      const res = await axios.get(getDirectBackendUrl(`/api/welcomemessage`), {
         timeout: 8000,
-        headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
       });
 
       if (res.data?.success && res.data?.data) {
@@ -598,9 +598,8 @@ export const welcomeMessageService = {
 
   async getMorningBriefStories(): Promise<MorningBriefStory[]> {
     try {
-      const res = await axios.get(`/api/welcomemessage?type=morning_brief&_t=${Date.now()}`, {
+      const res = await axios.get(getDirectBackendUrl(`/api/welcomemessage?type=morning_brief`), {
         timeout: 6000,
-        headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
       });
       if (res.data?.success && Array.isArray(res.data?.items)) {
         return res.data.items;
@@ -613,9 +612,8 @@ export const welcomeMessageService = {
 
   async getTodaysAgendaEvents(): Promise<AgendaEventItem[]> {
     try {
-      const res = await axios.get(`/api/welcomemessage?type=todays_agenda&_t=${Date.now()}`, {
+      const res = await axios.get(getDirectBackendUrl(`/api/welcomemessage?type=todays_agenda`), {
         timeout: 6000,
-        headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
       });
       if (res.data?.success && Array.isArray(res.data?.items)) {
         return res.data.items;

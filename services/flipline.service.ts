@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getDirectBackendUrl } from "@/lib/backendUrl";
 
 export interface FlipLineReply {
   id: string;
@@ -91,7 +92,7 @@ export const fliplineService = {
         channelOrSport && channelOrSport !== "all"
           ? `/api/flipline?sport=${encodeURIComponent(channelOrSport)}`
           : "/api/flipline";
-      const res = await axios.get<{ success: boolean; data: FlipCard[] }>(url);
+      const res = await axios.get<{ success: boolean; data: FlipCard[] }>(getDirectBackendUrl(url));
       return Array.isArray(res.data?.data) ? res.data.data : [];
     } catch (err) {
       console.warn("Failed to fetch flip cards:", err);

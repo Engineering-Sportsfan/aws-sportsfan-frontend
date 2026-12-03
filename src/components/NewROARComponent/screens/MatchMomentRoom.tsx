@@ -9,6 +9,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import { getDirectBackendUrl } from "@/lib/backendUrl";
 import { useUserProfile } from "@/context/UserProfileContext";
 import EngagementCard from "@/components/Engagements/EngagementCard";
 import {
@@ -96,7 +97,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
   const baseUrl = useCallback(
     (extra: string) => {
       const userParam = userId ? `&userId=${encodeURIComponent(userId)}` : "";
-      return `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${PAGE_SIZE}${extra}${userParam}&t=${Date.now()}`;
+      return `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${PAGE_SIZE}${extra}${userParam}`;
     },
     [userId]
   );
@@ -109,7 +110,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
     const loadAuctions = async () => {
       try {
         setLoadingAuctions(true);
-        const res = await axios.get(`/api/auctions?limit=50&_t=${Date.now()}`, { timeout: 15000 });
+        const res = await axios.get(getDirectBackendUrl(`/api/auctions?limit=50`), { timeout: 15000 });
         const list = res.data?.data || res.data?.auctions || (Array.isArray(res.data) ? res.data : []);
         if (isMounted) {
           setAdminAuctions(list);
@@ -157,7 +158,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
         for (let page = 0; page < MAX_PAGES; page++) {
           const r = await axios.get(
             baseUrl(`&auctionId=${encodeURIComponent(auctionId)}${before ? `&before=${before}` : ""}`),
-            { timeout: 20000, headers: { "Cache-Control": "no-cache" } }
+            { timeout: 20000 }
           );
           const list = extract(r.data);
           for (const e of list) {
@@ -189,7 +190,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
       if (!auctionId) return;
       if (!force && auctionMomentCache[auctionId]) return;
       try {
-        const res = await axios.get(`/api/match-moments?auctionId=${encodeURIComponent(auctionId)}&_t=${Date.now()}`, {
+        const res = await axios.get(getDirectBackendUrl(`/api/match-moments?auctionId=${encodeURIComponent(auctionId)}`), {
           timeout: 15000,
         });
         const list = res.data?.data || res.data?.moments || (Array.isArray(res.data) ? res.data : []);
@@ -214,7 +215,7 @@ export default function MatchMomentRoom({ roomId, roomName, onBack }: Props) {
         for (let page = 0; page < MAX_PAGES; page++) {
           const r = await axios.get(
             baseUrl(`&matchId=${encodeURIComponent(matchId)}${before ? `&before=${before}` : ""}&roomId=${encodeURIComponent(roomId)}`),
-            { timeout: 20000, headers: { "Cache-Control": "no-cache" } }
+            { timeout: 20000 }
           );
           const list = extract(r.data);
           for (const e of list) {

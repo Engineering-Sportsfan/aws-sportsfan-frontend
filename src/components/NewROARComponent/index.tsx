@@ -318,14 +318,14 @@ const openRecapForRoom = useCallback(async (room: Room) => {
 
   const fetchPosts = useCallback(async () => {
     try {
-      const res = await axios.get(`/api/roar/posts?t=${Date.now()}&limit=15`);
+      const res = await axios.get(`/api/roar/posts?limit=15`);
       if (res.data?.success) setDbPosts(res.data.posts);
     } catch (err) { console.error("Failed to fetch posts:", err); }
   }, []);
 
   const fetchRooms = useCallback(async () => {
     try {
-      const res = await axios.get(`/api/roar/rooms?t=${Date.now()}`);
+      const res = await axios.get(`/api/roar/rooms`);
       if (res.data?.success) {
         setRooms(res.data.rooms);
         setSelectedRoom(prev => {

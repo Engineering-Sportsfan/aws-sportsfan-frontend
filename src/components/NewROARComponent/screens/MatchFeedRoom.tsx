@@ -73,10 +73,10 @@ export default function MatchFeedRoom({ roomId, roomName, onBack }: Props) {
       const pull = async (extra: string, critical: boolean) => {
         let before: number | null = null;
         for (let page = 0; page < MAX_PAGES; page++) {
-          const url = `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${PAGE_SIZE}&roomId=${encodeURIComponent(roomId)}${extra}${before ? `&before=${before}` : ""}${userParam}&t=${Date.now()}`;
+          const url = `/api/engagements?excludeFlipArena=true&source=match_moment&limit=${PAGE_SIZE}&roomId=${encodeURIComponent(roomId)}${extra}${before ? `&before=${before}` : ""}${userParam}`;
           let r;
           try {
-            r = await axios.get(url, { timeout: 30000, headers: { "Cache-Control": "no-cache" } });
+            r = await axios.get(url, { timeout: 30000 });
           } catch (err: any) {
             console.warn("MatchFeedRoom page failed:", page, err?.response?.status, err?.response?.data || err?.message, url);
             if (critical && page === 0) throw err;

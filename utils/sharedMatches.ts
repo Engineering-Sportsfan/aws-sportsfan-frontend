@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getDirectBackendUrl } from "@/lib/backendUrl";
 
 export interface SharedMatchItem {
   id: string;
@@ -32,7 +33,7 @@ export function getSharedMatches(): Promise<SharedMatchItem[]> {
   }
 
   matchesInflight = axios
-    .get("/api/matches", { timeout: 15000 })
+    .get(getDirectBackendUrl("/api/matches"), { timeout: 15000 })
     .then((res) => {
       const d = res.data;
       const rows: SharedMatchItem[] = d?.data || d?.matches || (Array.isArray(d) ? d : []);

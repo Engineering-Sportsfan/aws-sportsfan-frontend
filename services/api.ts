@@ -7,6 +7,8 @@
  *   const result = await api.post("/auth/login", { email, password });
  */
 
+import { getDirectBackendUrl } from "@/lib/backendUrl";
+
 const BASE_URL =
   typeof window !== "undefined"
     ? "/api/v2"
@@ -16,14 +18,30 @@ const BASE_URL =
         "https://sportsfan360.vercel.app"
       }/api/v2`;
 
+function isPublicV2ReadEndpoint(endpoint: string): boolean {
+  return (
+    endpoint.startsWith("/athletes") ||
+    endpoint.startsWith("/articles") ||
+    endpoint.startsWith("/playbook") ||
+    endpoint.startsWith("/records") ||
+    endpoint.startsWith("/store/products") ||
+    endpoint.startsWith("/products")
+  );
+}
+
 type RequestOptions = Omit<RequestInit, "body"> & {
   body?: unknown;
 };
 
 async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { body, headers, ...rest } = options;
+  const method = (rest.method || "GET").toUpperCase();
+  const url =
+    typeof window !== "undefined" && method === "GET" && isPublicV2ReadEndpoint(endpoint)
+      ? getDirectBackendUrl(`/api/v2${endpoint}`)
+      : `${BASE_URL}${endpoint}`;
 
-  const res = await fetch(`${BASE_URL}${endpoint}`, {
+  const res = await fetch(url, {
     headers: {
       "Content-Type": "application/json",
       // Auth token will be injected here once auth is wired up

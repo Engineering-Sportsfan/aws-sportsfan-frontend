@@ -429,6 +429,7 @@ import axios from "axios";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { handleGoBack } from "@/utils/backButton";
+import { getDirectBackendUrl } from "@/lib/backendUrl";
 
 type BadgeType = "FEATURE" | "ANALYSIS" | "OPINION" | "NEWS";
 
@@ -592,9 +593,8 @@ export default function CricketArticles() {
             try {
                 let articlesData: any[] = [];
                 try {
-                    const res = await fetch(`/api/cricket-articles?t=${Date.now()}`, {
-                        cache: "no-store",
-                        headers: { "Cache-Control": "no-cache", "Accept": "application/json" }
+                    const res = await fetch(getDirectBackendUrl(`/api/cricket-articles`), {
+                        headers: { "Accept": "application/json" }
                     });
                     const text = await res.text();
                     if (text && (text.trim().startsWith("{") || text.trim().startsWith("["))) {

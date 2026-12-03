@@ -24,7 +24,7 @@ async function forwardRequest(req: NextRequest, params: { path?: string[] }) {
   const init: RequestInit = {
     method: req.method,
     headers,
-    cache: "no-store",
+    ...(req.method !== "GET" ? { cache: "no-store" as const } : {}),
   };
 
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -36,12 +36,14 @@ async function forwardRequest(req: NextRequest, params: { path?: string[] }) {
   try {
     const res = await fetch(targetUrl, init);
     const contentType = res.headers.get("content-type") || "application/json";
+    const cacheControl = req.method === "GET" ? res.headers.get("cache-control") : null;
     const data = await res.arrayBuffer();
 
     return new NextResponse(data, {
       status: res.status,
       headers: {
         "Content-Type": contentType,
+        ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
       },
     });
   } catch (err: any) {

@@ -3516,6 +3516,7 @@ import EngagementCommentsThread from "@/components/Engagements/EngagementComment
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import axios from "axios";
+import { getDirectBackendUrl } from "@/lib/backendUrl";
 import { usePostHog } from "posthog-js/react";
 import { trackAdvocacy, trackMeaningfulInteraction } from "@/lib/analytics";
 import { useUserProfile } from "@/context/UserProfileContext";
@@ -5659,7 +5660,7 @@ export default function OpenRoomDiscussionRoom({
         let cancelled = false;
         const fetchAuctions = async () => {
             try {
-                const res = await axios.get(`/api/auctions?limit=50&_t=${Date.now()}`, {
+                const res = await axios.get(getDirectBackendUrl(`/api/auctions?limit=50`), {
                     timeout: REQUEST_TIMEOUT_MS,
                 });
                 const list = res.data?.data || res.data?.auctions || (Array.isArray(res.data) ? res.data : []);
@@ -5767,8 +5768,8 @@ export default function OpenRoomDiscussionRoom({
                     const engagementUserId = userProfile?.actualUserId || userProfile?.email || currentUserId;
                     const userParam = engagementUserId ? `&userId=${encodeURIComponent(engagementUserId)}` : "";
                     const res = await axios.get(
-                        `/api/engagements?excludeFlipArena=true&auctionId=${encodeURIComponent(selectedEventId)}&limit=50${userParam}&_t=${Date.now()}`,
-                        { timeout: REQUEST_TIMEOUT_MS, headers: { "Cache-Control": "no-cache" } }
+                        `/api/engagements?excludeFlipArena=true&auctionId=${encodeURIComponent(selectedEventId)}&limit=50${userParam}`,
+                        { timeout: REQUEST_TIMEOUT_MS }
                     );
                     const list = res.data?.engagements || res.data?.data || (Array.isArray(res.data) ? res.data : []);
                     if (list.length > 0) {
