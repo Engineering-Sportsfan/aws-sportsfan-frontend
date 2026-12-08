@@ -1528,6 +1528,7 @@ import { AnimatePresence } from "framer-motion";
 import { usePostHog } from "posthog-js/react";
 import axios from "axios";
 import AvatarWithBadge from "./AvatarWithBadge";
+import { getSharedUsers } from "@/utils/sharedUsers";
 import { SplitBar } from "./shared";
 import { clamp, formatTimeAgo } from "../utils";
 import { ChevronLeft, Trash2, X, User, Loader2, Heart } from "lucide-react";
@@ -1672,10 +1673,10 @@ export default function RoomPostDetailsOverlay({
     };
 
     useEffect(() => {
-        axios.get("/api/users", { withCredentials: true }).then(res => {
-            if (!res.data?.users) return;
+        getSharedUsers().then(usersList => {
+            if (!usersList || usersList.length === 0) return;
             const seen = new Set<string>();
-            setAllUsers(res.data.users
+            setAllUsers(usersList
                 .filter((u: any) => {
                     const n = u.username || u.name || `${u.firstName || ""} ${u.lastName || ""}`.trim();
                     return n !== activeUsername && !hasUnderscore(u);

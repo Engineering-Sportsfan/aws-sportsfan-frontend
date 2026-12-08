@@ -3334,6 +3334,7 @@ import { motion, AnimatePresence, useAnimationControls } from "framer-motion";
 import { useUserProfile } from "@/context/UserProfileContext";
 import axios from "axios";
 import AvatarWithBadge, { sanitizeAvatarUrl } from "../components/AvatarWithBadge";
+import { getSharedUsers } from "@/utils/sharedUsers";
 import ReactionPicker, { type Reaction } from "../components/ReactionPicker";
 import ReactionsDialog from "../components/ReactionsDialog";
 import ActiveFansDialog from "../components/ActiveFansDialog";
@@ -3483,13 +3484,13 @@ function useMentionAutocomplete(activeUsername?: string) {
   };
 
   useEffect(() => {
-    axios.get("/api/users", { withCredentials: true, timeout: REQUEST_TIMEOUT_MS })
-      .then(res => {
-        if (!res.data?.users) return;
+    getSharedUsers(REQUEST_TIMEOUT_MS)
+      .then(usersList => {
+        if (!usersList || usersList.length === 0) return;
         const seen = new Set<string>();
-        console.log("users data(avatars):", res.data.users)
+        console.log("users data(avatars):", usersList)
         setAllUsers(
-          res.data.users
+          usersList
             .filter((u: any) => {
               const n = u.username || u.name || `${u.firstName || ""} ${u.lastName || ""}`.trim();
               return n !== activeUsername && !hasUnderscore(u);

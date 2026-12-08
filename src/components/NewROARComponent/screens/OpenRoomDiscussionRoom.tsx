@@ -3540,6 +3540,7 @@ import TonightScheduleWidget from "../components/TonightScheduleWidget";
 import { resolveSharedMatchId } from "../components/matchScorecard";
 import type { EngagementItem } from "@/types/engagements";
 import { formatShortTimestamp } from "@/utils/formatters";
+import { getSharedUsers } from "@/utils/sharedUsers";
 
 const REQUEST_TIMEOUT_MS = 12000;
 const PRESENCE_TIMEOUT_MS = 20000;
@@ -3813,12 +3814,12 @@ function useMentionAutocomplete(activeUsername?: string) {
     };
 
     useEffect(() => {
-        axios.get("/api/users", { withCredentials: true, timeout: REQUEST_TIMEOUT_MS })
-            .then(res => {
-                if (!res.data?.users) return;
+        getSharedUsers(REQUEST_TIMEOUT_MS)
+            .then(usersList => {
+                if (!usersList || usersList.length === 0) return;
                 const seen = new Set<string>();
                 setAllUsers(
-                    res.data.users
+                    usersList
                         .filter((u: any) => {
                             const n = u.username || u.name || `${u.firstName || ""} ${u.lastName || ""}`.trim();
                             return n !== activeUsername && !hasUnderscore(u);

@@ -955,6 +955,7 @@ import { usePostHog } from "posthog-js/react";
 import { trackMeaningfulInteraction } from "@/lib/analytics";
 import axios from "axios";
 import AvatarWithBadge from "./AvatarWithBadge";
+import { getSharedUsers } from "@/utils/sharedUsers";
 import { SplitBar } from "./shared";
 import { clamp, formatTimeAgo } from "../utils";
 import { ChevronLeft, Trash2, X, User, Loader2 } from "lucide-react";
@@ -1033,10 +1034,10 @@ export default function PostDetailsOverlay({
   useEffect(() => {
     // Fire content_completed when user opens a post
     if (phog) { phog.capture("content_completed", { post_id: post?.id }); }
-    axios.get("/api/users", { withCredentials: true }).then(res => {
-      if (!res.data?.users) return;
+    getSharedUsers().then(usersList => {
+      if (!usersList || usersList.length === 0) return;
       const seen = new Set<string>();
-      setAllUsers(res.data.users
+      setAllUsers(usersList
         .filter((u: any) => {
           const n = u.username || u.name || `${u.firstName || ""} ${u.lastName || ""}`.trim();
           return n !== activeUsername && !hasUnderscore(u);

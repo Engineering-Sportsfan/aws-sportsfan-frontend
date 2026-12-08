@@ -3918,6 +3918,7 @@ import LeaderboardOverlayModal from "@/src/components/NewHomeComponents/Leaderbo
 import ArenaEngagementModal from "./ArenaEngagementModal";
 import axios from "axios";
 import { formatShortTimestamp } from "@/utils/formatters";
+import { getSharedUsers } from "@/utils/sharedUsers";
 
 // ─── Channel filter chips (matching Figma specs & FlipLine layout) ───────────
 const ARENA_FILTER_CHIPS: Array<{
@@ -7983,13 +7984,7 @@ function EngagedUsersInlineList({
 
     const fetchAvatars = async () => {
       try {
-        const res = await axios.get("/api/users", { withCredentials: true });
-        const list =
-          res.data?.users ||
-          res.data?.data?.users ||
-          res.data?.data ||
-          res.data?.allUsers ||
-          (Array.isArray(res.data) ? res.data : []);
+        const list = await getSharedUsers();
         setUserAvatarMap(buildMap(list));
       } catch {
         // silent fail

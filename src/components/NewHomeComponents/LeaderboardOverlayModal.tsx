@@ -1784,6 +1784,7 @@ import {
   CURRENT_USER as ROAR_CURRENT_USER,
 } from "@/src/components/NewROARComponent/constants";
 import axios from "axios";
+import { getSharedUsers } from "@/utils/sharedUsers";
 
 export type LeaderboardTab = "fliparena" | "global" | "roar" | "campus";
 
@@ -2091,25 +2092,9 @@ export default function LeaderboardOverlayModal({
     };
 
     try {
-      const res = await axios.get("/api/users", { withCredentials: true });
-      const list =
-        res.data?.users ||
-        res.data?.data?.users ||
-        res.data?.data ||
-        res.data?.allUsers ||
-        res.data?.userList ||
-        (Array.isArray(res.data) ? res.data : []);
+      const list = await getSharedUsers();
       addUsers(list);
-    } catch {
-      try {
-        const fRes = await fetch("/api/users", { credentials: "include" });
-        if (fRes.ok) {
-          const j = await fRes.json();
-          const list = j?.users || j?.data?.users || j?.data || (Array.isArray(j) ? j : []);
-          addUsers(list);
-        }
-      } catch { }
-    }
+    } catch { }
 
     try {
       const pRes = await axios.get("/api/user-points?limit=1000", { withCredentials: true });

@@ -520,6 +520,7 @@ import { COMPOSE_OPTIONS, UPCOMING_MATCHES } from "../constants";
 import type { ComposePayload } from "../types";
 import axios from "axios";
 import AvatarWithBadge from "./AvatarWithBadge";
+import { getSharedUsers } from "@/utils/sharedUsers";
 import { User } from "lucide-react";
 
 interface Props {
@@ -791,12 +792,11 @@ export default function ComposeModal({ open, onClose, onPost, initialType, onOpe
 
   // ── Fetch users once ──────────────────────────────────────────────────────
   useEffect(() => {
-    axios
-      .get("/api/users", { withCredentials: true })
-      .then((res) => {
-        if (!res.data?.users) return;
+    getSharedUsers()
+      .then((usersList) => {
+        if (!usersList || usersList.length === 0) return;
         const seen = new Set<string>();
-        const cleaned: MentionUser[] = res.data.users
+        const cleaned: MentionUser[] = usersList
           .filter((u: any) => {
             const n =
               u.username ||
