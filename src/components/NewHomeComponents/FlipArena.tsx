@@ -8412,27 +8412,6 @@ export default function FlipArena({
           });
           return [...recentLocal, ...liveItems];
         });
-
-        // Pre-fetch accurate registered voter counts for all loaded items on feed load
-        liveItems.forEach((it) => {
-          axios
-            .get(`/api/engagements/${it.id}/voters`)
-            .then((votersRes) => {
-              if (votersRes.data?.success) {
-                const { allVoters: extractedVoters, questionVoters } = extractVotersFromResponse(votersRes.data);
-
-                // Sync each question count if multi-question quiz
-                Object.entries(questionVoters).forEach(([qKey, qVoters]) => {
-                  handleSyncEngagedCount(`${it.id}_${qKey}`, qVoters.length);
-                });
-
-                // Overall count: use extracted unique voters if > 0, otherwise maintain existing totalEngaged
-
-                handleSyncEngagedCount(it.id, extractedVoters.length);
-              }
-            })
-            .catch(() => { });
-        });
       } else {
         setEngagements((prev) => (prev.length > 0 ? prev : []));
       }

@@ -3871,37 +3871,29 @@ export default function RoomsHome({
 
     let cancelled = false;
     const fetchAllCounts = async () => {
-      const results = await Promise.all(
-        dbRooms.map(async (room) => {
-          try {
-            const res = await axios.get(`/api/roar/rooms/${room.roomId}/messages`, {
-              params: { limit: 500 },
-            });
-            const counts: RoomCounts = res.data?.counts ?? EMPTY_COUNTS;
-            const messages: any[] = res.data?.messages ?? [];
-            const predictionsLiveMsgs = messages
-              .filter((m) => m.type === "predictions_live" && m.matchEndAt != null)
-              .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-            const matchEndAt: number | null = predictionsLiveMsgs[0]?.matchEndAt ?? null;
-            return [room.roomId, counts, matchEndAt] as const;
-          } catch (e) {
-            console.error("Failed to fetch room stats:", e);
-            return [room.roomId, EMPTY_COUNTS, null] as const;
-          }
-        })
-      );
-
-      if (cancelled) return;
-      setCountsByRoom((prev) => {
-        const next = { ...prev };
-        results.forEach(([roomId, counts]) => { next[roomId] = counts; });
-        return next;
-      });
-      setMatchEndByRoom((prev) => {
-        const next = { ...prev };
-        results.forEach(([roomId, , matchEndAt]) => { next[roomId] = matchEndAt; });
-        return next;
-      });
+      try {
+        const res = await axios.post("/api/roar/rooms/summary", { roomIds });
+        if (cancelled || !res.data?.success) return;
+        const summaryByRoom = res.data.rooms || {};
+        setCountsByRoom((prev) => {
+          const next = { ...prev };
+          roomIds.forEach((id) => {
+            if (summaryByRoom[id]?.counts) next[id] = summaryByRoom[id].counts;
+          });
+          return next;
+        });
+        setMatchEndByRoom((prev) => {
+          const next = { ...prev };
+          roomIds.forEach((id) => {
+            if (summaryByRoom[id] && summaryByRoom[id].matchEndAt !== undefined) {
+              next[id] = summaryByRoom[id].matchEndAt;
+            }
+          });
+          return next;
+        });
+      } catch (e) {
+        console.error("Failed to fetch room summaries:", e);
+      }
     };
 
     fetchAllCounts();
